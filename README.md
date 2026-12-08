@@ -21,6 +21,7 @@
 | [08_skill_graph.mmd](08_skill_graph.mmd) | граф навыков ИИ-агента, Mermaid graph | граф навыков |
 | [09_obraz_processa.md](09_obraz_processa.md) | итоговый образ процесса и результата | итог |
 | [prilozhenie/](prilozhenie/README.md) | пояснения к схемам 05, 07, 08 | приложение |
+| [10_tz_prototip.md](10_tz_prototip.md) | техническое задание на прототип TO-BE: фичи, данные, API, агент, дизайн-система, план-факт | ДЗ 2 |
 | [out/](out/) | файлы для сдачи: docx, png и txt схем | — |
 | [tools/](tools/) | скрипты сборки docx из markdown | — |
 
