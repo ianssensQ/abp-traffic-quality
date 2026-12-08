@@ -88,8 +88,8 @@ flowchart LR
 
 ## Подробные схемы
 
-- [05_as_is.mmd](05_as_is.mmd) — процесс сейчас.
-- [07_to_be.mmd](07_to_be.mmd) — процесс с КОТ.
-- [08_skill_graph.mmd](08_skill_graph.mmd) — навыки ИИ-агента.
+- [05_as_is.mmd](../diagrams/05_as_is.mmd) — процесс сейчас.
+- [07_to_be.mmd](../diagrams/07_to_be.mmd) — процесс с КОТ.
+- [08_skill_graph.mmd](../diagrams/08_skill_graph.mmd) — навыки ИИ-агента.
 - [06_automation_points.md](06_automation_points.md) — 46 точек автоматизации.
-- [prilozhenie](prilozhenie/README.md) — пояснения к схемам простыми словами.
+- [explainers](../explainers/README.md) — пояснения к схемам простыми словами.
