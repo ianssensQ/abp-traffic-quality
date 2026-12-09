@@ -47,7 +47,7 @@ cd prototype
 | Агент | `kot/agent.py` | графы LangGraph: `morning`, `site`, `recon`, `claim`, `clarify`; вопрос агенту `ask` |
 | Время | `kot/sim.py` | часы прототипа: что случилось к текущему моменту |
 | Интерфейс | `kot/web.py`, `kot/templates`, `kot/static/tokens.css` | экраны и дизайн-система из ТЗ §9–10; JSON API `/api/*` (§5.5) |
-| Видео | `scripts/record_video.py` | проходит сценарий VIDEO.md в Chrome и пишет видео с подписями (нужен `pip install playwright`) |
+| Видео | `scripts/record_video.py`, [video/kot_demo.mp4](video/kot_demo.mp4) | скрипт проходит сценарий VIDEO.md в Chrome и пишет видео с подписями (нужен `pip install playwright`); готовое видео и таймкоды — в `video/` |
 
 ## Экраны
 
