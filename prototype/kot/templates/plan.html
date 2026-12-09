@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block title %}План-факт{% endblock %}
+{% block body %}
+<h1>План-факт {% if pf %}на {{ pf.day }}{% endif %}</h1>
+{% if pf %}<div class="grid g3">{% for p in pf['items'] %}<div class="card kpi"><div class="l">{{ p.title }}</div>
+<div class="v">{{ p.mtd|num }} <span class="small muted">/ {{ p.plan_mtd|num }}</span></div>
+<span class="badge {{ 'b-fraud' if p.lag else 'b-ok' }}">{{ '%+.1f'|format(p.dev*100) }}%</span> <span class="small muted">вчера {{ p.yesterday|num }} при плане {{ p.plan_yesterday|num }} · прогноз {{ p.forecast|num }} / {{ p.plan_month|num }}</span></div>{% endfor %}</div>{% endif %}
+<div class="card" style="margin-top:16px"><h2>По дням</h2><table><tr><th>Дата</th><th class="n">Установки А</th><th class="n">План</th><th class="n">Заказы Б</th><th class="n">План</th></tr>
+{% for d in daily %}<tr><td>{{ d.date }}</td><td class="n">{{ d.ia|num }}</td><td class="n">{{ d.pa|num }}</td><td class="n">{{ d.ob|num }}{% if d.pb and d.ob < d.pb*0.9 %} <span class="badge b-fraud">отставание</span>{% endif %}</td><td class="n">{{ d.pb|num }}</td></tr>{% endfor %}</table></div>
+{% endblock %}

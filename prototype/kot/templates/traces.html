@@ -1,0 +1,8 @@
+{% extends "base.html" %}{% from "_macros.html" import status %}
+{% block title %}Как думала система{% endblock %}
+{% block body %}
+<h1>Как думала система</h1>
+<p class="muted">Каждый запуск графа LangGraph: шаги кода и шаги LLM, вход, выход, время. Решения людей — точки interrupt.</p>
+<div class="card"><table><tr><th>Запуск</th><th>Граф</th><th>Начат</th><th>Режим LLM</th><th class="n">Шагов</th><th class="n">LLM</th><th>Статус</th></tr>
+{% for r in runs %}<tr><td><a href="/trace/{{ r.id }}">{{ r.title }}</a></td><td>{{ r.graph }}</td><td>{{ r.started }}</td><td>{{ r.mode }}</td><td class="n">{{ r.n }}</td><td class="n">{{ r.nl }}</td><td>{{ status(r.status) }}</td></tr>{% endfor %}</table></div>
+{% endblock %}

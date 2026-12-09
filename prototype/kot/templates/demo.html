@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}Пульт демо{% endblock %}
+{% block body %}
+<h1>Пульт демо</h1>
+{% if log %}<div class="toast toast-warn">{{ log }}</div>{% endif %}
+<div class="grid g3">
+ <div class="card"><h2>Время прототипа</h2><p class="muted small">Сейчас {{ now.strftime('%d.%m.%Y %H:%M') }}. При переходе система проходит каждое рабочее утро по порядку.</p>
+  <form method="post" action="/demo/time" class="actions">
+   <button class="btn" name="jump" value="h1">+1 час</button><button class="btn" name="jump" value="h4">+4 часа</button>
+   <button class="btn" name="jump" value="eod">Конец дня 19:05</button><button class="btn primary" name="jump" value="next_morning">Следующее утро 09:00</button>
+   <button class="btn" name="jump" value="close">Закрытие месяца 07.12</button></form>
+  <form method="post" action="/demo/time" class="actions"><input type="datetime-local" name="to" aria-label="Перейти к времени"><button class="btn">Перейти</button></form>
+ </div>
+ <div class="card"><h2>Сбои (нестандартные сценарии)</h2>
+  <form method="post" action="/demo/fault/tracker" class="actions"><button class="btn {{ 'danger' if 'fault_tracker' in faults }}">{{ 'Починить трекер' if 'fault_tracker' in faults else 'Сломать трекер (S14)' }}</button></form>
+  <form method="post" action="/demo/fault/llm" class="actions"><button class="btn {{ 'danger' if 'fault_llm' in faults }}">{{ 'Починить LLM' if 'fault_llm' in faults else 'LLM отдаёт неверный JSON (S16)' }}</button></form>
+  <form method="post" action="/demo/rerun" class="actions"><button class="btn">Пересобрать последнюю сводку</button></form>
+  <p class="small muted">Битый файл CRM (S13) и сообщение про чужую площадку (S15) уже заложены в данные.</p>
+ </div>
+ <div class="card"><h2>LLM</h2><p class="small">Сейчас: <b>{{ 'Claude (' ~ 'claude-opus-5-5' ~ ')' if llm_mode=='claude' else 'заглушка' }}</b>. Ключ берётся из переменной ANTHROPIC_API_KEY, в репозиторий не попадает.</p>
+  <form method="post" action="/demo/llm/auto" class="actions"><button class="btn">Авто (Claude, если есть ключ)</button></form>
+  <form method="post" action="/demo/llm/stub" class="actions"><button class="btn">Только заглушка</button></form>
+  {% if ml %}{% set m = ml.metrics|fromjson %}<h2 style="margin-top:16px">ML-модель v{{ ml.version }}</h2><p class="small">Обучена на {{ m.trained_on }} (итоги спора): {{ m.n }} недель-площадок, фрод {{ m.positives }}. Точность {{ '%.2f'|format(m.precision) }}, полнота {{ '%.2f'|format(m.recall) }}.</p>{% endif %}
+ </div>
+</div>
+<div class="grid g2e" style="margin-top:16px">
+ <div class="card"><h2>Пороги (настройки, ТЗ §5.6)</h2><table class="small">{% for k,v in defaults.items() %}<tr><td>{{ k }}</td><td>
+  <form method="post" action="/demo/setting" style="display:flex;gap:8px"><input type="hidden" name="key" value="{{ k }}"><input type="number" step="any" name="value" value="{{ (settings|selectattr('key','equalto',k)|map(attribute='value')|first) or v }}" aria-label="{{ k }}"><button class="btn">ок</button></form></td></tr>{% endfor %}</table></div>
+ <div class="card"><h2>Сброс</h2><p class="small muted">Заново создать мир (seed 42) и вернуться к 09.11.2026 09:00.</p><form method="post" action="/demo/reset"><button class="btn danger">Сбросить мир</button></form>
+ <h2 style="margin-top:16px">Сценарии в данных</h2><ul class="list small">
+ <li>S1 · A:1007 подмена клика, крупная площадка → руководитель</li><li>S2 · A:1015 спам кликами, сеть спорит</li><li>S3 · A:1022 боты, сигнал появится 12.11</li>
+ <li>S4 · B:2004 заказы нет в CRM; сеть Б молчит → эскалация</li><li>S5 · B:2011 вне гео</li><li>S6 · A:1030 высокий CR, ложная тревога</li>
+ <li>S9 · сеть Б отстаёт от плана с 09.11</li><li>S10 · счёт сети Б опаздывает до 10.12</li><li>S13 · битый файл CRM 16.11</li><li>S15 · сообщение про площадку 1099 13.11</li></ul></div>
+</div>
+{% endblock %}

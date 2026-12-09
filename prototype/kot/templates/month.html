@@ -1,0 +1,21 @@
+{% extends "base.html" %}{% from "_macros.html" import status %}
+{% block title %}Месяц{% endblock %}
+{% block body %}
+<h1>Ноябрь 2026 · вычеты, счета, претензии</h1>
+<div class="grid g3">
+ {% for n in ['A','B'] %}{% set i = (inv|selectattr('network','equalto',n)|list) %}
+ <div class="card kpi"><div class="l">Сеть {{ n }} · вычеты (предварительно)</div><div class="v">{{ (tot.get(n,0))|rub }}</div>
+  <div class="small muted">{% if i %}Счёт: {{ i[0].qty|num }} шт. на {{ i[0].amount|rub }} · пришёл {{ i[0].received }}{% else %}Счёта ещё нет{% endif %}</div></div>{% endfor %}
+ <div class="card"><h2>Календарь закрытия</h2>{% if cal %}<ul class="list small">{% for c in cal %}<li><span class="badge {{ 'b-ok' if c.done_ts else 'b-info' }}">{{ c.due[:10] }}</span> {{ c.title }}</li>{% endfor %}</ul>{% else %}<div class="empty">Появится после счёта сети.</div>{% endif %}</div>
+</div>
+<div class="grid g2" style="margin-top:16px">
+<div class="card"><h2>Реестр вычетов</h2>
+{% if ded %}<table><tr><th>Сеть</th><th>Площадка</th><th>Причина</th><th class="n">Шт.</th><th class="n">Сумма</th><th>Основание</th><th>Статус</th></tr>
+{% for d in ded %}<tr><td>{{ d.network }}</td><td><a href="/signal/{{ d.network }}/{{ d.site }}">{{ d.site }}</a></td><td>{{ d.reason }}</td><td class="n">{{ d.qty|num }}</td><td class="n">{{ d.amount|rub }}</td><td class="small">{{ d.basis }}</td><td>{{ status(d.outcome or d.claim_status) }}</td></tr>{% endfor %}</table>
+{% else %}<div class="empty">Вычетов пока нет.</div>{% endif %}</div>
+<div class="grid" style="align-content:start">
+ <div class="card"><h2>Претензии</h2>{% if claims %}{% for c in claims %}<p>Сеть {{ c.network }} · {{ status(c.status) }} · {{ c.amount|rub }} · отправлена {{ c.sent_ts }}</p><details><summary class="small">Текст</summary><div class="pre">{{ c.text }}</div></details>{% endfor %}{% else %}<div class="empty">Нет.</div>{% endif %}</div>
+ <div class="card"><h2>Еженедельная сверка с сетями</h2>{% if recon %}{% for r in recon %}<details><summary class="small">Сеть {{ r.network }} · {{ r.week }} · {{ r.rows }} строк · отправлено {{ r.sent_ts }}</summary><div class="pre">{{ r.body }}</div></details>{% endfor %}{% else %}<div class="empty">Файлы сверки уходят по понедельникам.</div>{% endif %}</div>
+ <div class="card"><h2>Файлы CRM клиента</h2><table class="small">{% for f in crm %}<tr><td>{{ f.name }}</td><td>{{ status(f.status) }}</td><td>{{ f.reason }}</td></tr>{% endfor %}</table></div>
+</div></div>
+{% endblock %}

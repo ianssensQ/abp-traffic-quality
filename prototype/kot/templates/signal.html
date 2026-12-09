@@ -1,0 +1,30 @@
+{% extends "base.html" %}{% from "_macros.html" import status, risk as riskb %}
+{% block title %}{{ net }}:{{ site }}{% endblock %}
+{% block body %}
+<h1>Площадка {{ net }}:{{ site }} {% if sig %}{{ status(sig.status) }}{% endif %}</h1>
+<p class="muted small">{% if run_id %}Дело агента: <a href="/trace/{{ run_id }}">трасса</a>{% if nxt %} · сейчас на шаге <b>{{ nxt|join(', ') }}</b>{% endif %}{% else %}Дела агента нет.{% endif %}</p>
+<div class="grid g2"><div class="grid" style="align-content:start">
+ <div class="card"><h2>Почему сигнал</h2>
+  {% if f %}<p class="small muted">Окно {{ f['from'] }} — {{ f['to'] }} · {{ f.installs|num }} установок · {{ f.clicks|num }} кликов · расход {{ f.spend|rub }} · доля в сети {{ f.share|pct }}</p>
+  {% if hits %}<ul class="list">{% for h in hits %}<li><span class="badge {{ 'b-fraud' if h.strength=='strong' else 'b-watch' }}">{{ 'сильный' if h.strength=='strong' else 'слабый' }}</span> {{ h.text }} <span class="small muted">порог {{ h.threshold }}</span></li>{% endfor %}</ul>{% else %}<p>Правила не срабатывают.</p>{% endif %}
+  {% if risk and risk.risk is not none %}<p>ML-риск: {{ riskb(risk.risk) }} <span class="small muted">модель v{{ risk.version }}</span></p>
+  <table><tr><th>Признак</th><th class="n">Вклад в риск</th></tr>{% for x in risk.top %}<tr><td>{{ x.feature }}</td><td class="n">{{ '%+.2f'|format(x.contribution) }}</td></tr>{% endfor %}</table>{% endif %}
+  {% else %}<div class="empty">Мало данных за 7 дней.</div>{% endif %}
+ </div>
+ <div class="card"><h2>По дням</h2><table><tr><th>Дата</th><th class="n">Клики</th><th class="n">Установки</th><th class="n">Блок.</th><th class="n">Пометки</th><th class="n">CTIT&lt;10с</th><th class="n">D1</th><th class="n">Вне гео</th>{% if net=='B' %}<th class="n">Заказы</th>{% endif %}</tr>
+ {% for d in days %}<tr><td>{{ d.date }}</td><td class="n">{{ d.clicks|num }}</td><td class="n">{{ d.installs }}</td><td class="n">{{ d.blocked }}</td><td class="n">{{ d.flagged }}</td><td class="n">{{ (d.fast_ctit*100)|round(0)|int }}%</td><td class="n">{{ (d.d1*100)|round(0)|int }}%</td><td class="n">{{ (d.offgeo*100)|round(0)|int }}%</td>{% if net=='B' %}<td class="n">{{ d.orders }}</td>{% endif %}</tr>{% endfor %}</table></div>
+</div>
+<div class="grid" style="align-content:start">
+ <div class="card"><h2>Спросить агента</h2>
+  <form hx-post="/ask/{{ net }}:{{ site }}" hx-target="#answers" hx-swap="beforeend" hx-on::after-request="this.reset()">
+   <input type="text" name="q" placeholder="почему это фрод? что говорит договор? похожие решения?" aria-label="Вопрос агенту" required></form>
+  <div id="answers">{% for c in chat %}{% if c.role=='user' %}<div class="small" style="margin-top:8px"><b>Вы:</b> {{ c.text }}</div>{% else %}<div class="agent" style="padding:12px;margin-top:4px"><div class="h">Агент</div>{{ c.text }}</div>{% endif %}{% endfor %}</div>
+ </div>
+ <div class="card"><h2>Переписка с сетью</h2>{% if reqs or msgs %}<ul class="list small">
+  {% for r in reqs %}<li><b>Агентство</b> · {{ r.sent_ts }} {{ status(r.status) }}{% if r.reminders %} · напоминаний: {{ r.reminders }}{% endif %}<br>{{ r.text }}</li>{% endfor %}
+  {% for m in msgs %}{% if m.author=='network' %}<li><b>Сеть</b> · {{ m.ts }} · сообщение №{{ m.msg_no }}<div class="quote">{{ m.text }}</div></li>{% endif %}{% endfor %}</ul>{% else %}<div class="empty">Переписки нет.</div>{% endif %}</div>
+ <div class="card"><h2>Журнал фактов</h2>{% if journal %}{% for j in journal %}<p><span class="badge b-ok">отключена</span> {{ j.confirmed_ts }} · сообщение №{{ j.msg_no }}</p><div class="quote small">{{ j.quote }}</div>{% endfor %}{% else %}<div class="empty">Подтверждений нет.</div>{% endif %}</div>
+ <div class="card"><h2>Решения людей</h2>{% if decisions %}<ul class="list small">{% for d in decisions %}<li>{{ d.ts }} · <b>{{ d.type }}</b> · {{ roles.get(d.author_role, d.author_role) }}{% if d.comment %}<br>«{{ d.comment }}»{% endif %}</li>{% endfor %}</ul>{% else %}<div class="empty">Нет.</div>{% endif %}</div>
+ {% if ded %}<div class="card"><h2>Вычеты месяца</h2><table>{% for d in ded %}<tr><td>{{ d.reason }}</td><td class="n">{{ d.qty }}</td><td class="n">{{ d.amount|rub }}</td><td>{{ status(d.outcome or d.claim_status) }}</td></tr>{% endfor %}</table></div>{% endif %}
+</div></div>
+{% endblock %}

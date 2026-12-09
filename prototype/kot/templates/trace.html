@@ -1,0 +1,11 @@
+{% extends "base.html" %}{% from "_macros.html" import status %}
+{% block title %}Трасса{% endblock %}
+{% block body %}
+<p class="small"><a href="/trace">← Все запуски</a></p>
+<h1>{{ run.title }} {{ status(run.status) }}</h1>
+<p class="muted">Граф <b>{{ run.graph }}</b> · начат {{ run.started }} · LLM: {{ run.mode }}</p>
+{% for s in steps %}<div class="step {{ s.kind }} {{ 'err' if 'СБОЙ' in (s.note or '') }}">
+ <b>{{ loop.index }}. {{ s.node }}</b> <span class="badge {{ {'llm':'b-agent','code':'b-info','human':'b-suspect','event':'b-watch'}[s.kind] }}">{{ {'llm':'LLM','code':'код','human':'человек','event':'событие'}[s.kind] }}</span> <span class="small muted">{{ s.ms }} мс{% if s.note %} · {{ s.note }}{% endif %}</span>
+ <details><summary class="small">вход и выход</summary><div class="grid g2e"><div class="pre">{{ s.input }}</div><div class="pre">{{ s.output }}</div></div></details>
+</div>{% else %}<div class="empty">Шагов нет.</div>{% endfor %}
+{% endblock %}
