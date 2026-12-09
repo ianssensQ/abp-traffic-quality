@@ -1,6 +1,6 @@
 # Приложение А3. Граф навыков ИИ-агента простыми словами
 
-Пояснение к схеме [08_skill_graph.mmd](../08_skill_graph.mmd). Картинка схемы — в [out/](../out/).
+Пояснение к схеме [08_skill_graph.mmd](../diagrams/08_skill_graph.mmd). Картинка схемы — в [submission/](../../submission/).
 
 ## Коротко
 

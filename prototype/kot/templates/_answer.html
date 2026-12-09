@@ -1,0 +1,3 @@
+<div style="margin-top:8px"><div class="small"><b>Вы:</b> {{ q }}</div>
+<div class="agent" style="margin-top:4px;padding:12px"><div class="h">Агент</div><p style="margin:0">{{ r.answer }}</p>
+<p class="small muted" style="margin:4px 0 0">Инструменты: {{ r.tools|join(', ') }} · {{ 'Claude' if r.mode=='claude' else ('заглушка' if r.mode=='stub' else 'только цифры') }} · <a href="/trace/{{ r.run_id }}">трасса</a></p></div></div>

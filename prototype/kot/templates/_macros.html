@@ -1,0 +1,9 @@
+{% macro status(s) -%}
+{%- set m = {'новый':'b-suspect','в работе':'b-info','закрыт':'b-ok','ждём ответа':'b-info','подтверждено':'b-ok','эскалация':'b-fraud','спор у руководителя':'b-suspect',
+'не заявлена':'b-grey','заявлена':'b-info','настаиваем':'b-suspect','уступили':'b-grey','уступили частично':'b-suspect','сеть приняла':'b-ok','принят':'b-ok','отклонён':'b-fraud',
+'отправлена':'b-info','итог спора':'b-ok','открыта':'b-agent','закрыта':'b-grey','идёт':'b-info','ждёт человека':'b-agent','ждёт сеть':'b-watch','завершён':'b-ok'} -%}
+<span class="badge {{ m.get(s,'b-grey') }}">{{ s or '—' }}</span>
+{%- endmacro %}
+{% macro risk(r) -%}
+{% if r is none %}<span class="badge b-grey">нет оценки</span>{% elif r>=0.7 %}<span class="badge b-fraud">фрод · {{ ('%.2f'|format(r))|replace('.',',') }}</span>{% elif r>=0.4 %}<span class="badge b-suspect">подозрение · {{ ('%.2f'|format(r))|replace('.',',') }}</span>{% else %}<span class="badge b-watch">наблюдение · {{ ('%.2f'|format(r))|replace('.',',') }}</span>{% endif %}
+{%- endmacro %}

@@ -1,0 +1,16 @@
+{% extends "base.html" %}{% from "_macros.html" import status, risk %}
+{% block title %}Площадки{% endblock %}
+{% block body %}
+<h1>Площадки с сигналами</h1>
+<div class="filters" aria-label="Фильтр">
+ <span class="small muted">Сеть:</span>
+ {% for k,v in {'':'все','A':'A','B':'B'}.items() %}<a href="/sites?network={{ k }}&status={{ status }}" class="{{ 'on' if network==k }}">{{ v }}</a>{% endfor %}
+ <span class="small muted" style="margin-left:12px">Статус:</span>
+ <a href="/sites?network={{ network }}" class="{{ 'on' if not status }}">все</a>
+ {% for s in statuses %}<a href="/sites?network={{ network }}&status={{ s }}" class="{{ 'on' if status==s }}">{{ s }}</a>{% endfor %}
+</div>
+<div class="card">{% if rows %}<table><tr><th>Площадка</th><th>Последний сигнал</th><th>Главный признак</th><th>ML-риск</th><th class="n">Под риском, 7 дн.</th><th>Решает</th><th>Статус</th></tr>
+{% for s in rows %}{% set hits = s.rules|fromjson %}<tr><td><a href="/signal/{{ s.network }}/{{ s.site }}">{{ s.network }}:{{ s.site }}</a></td><td>{{ s.date }}</td>
+<td>{% if hits %}{{ hits[0].text }}{% endif %}</td><td>{{ risk(s.risk) }}</td><td class="n">{{ s.money_at_risk|rub }}</td><td>{{ roles[s.assignee_role] }}</td><td>{{ status(s.status) }}</td></tr>{% endfor %}</table>
+{% else %}<div class="empty">По фильтру ничего нет.</div>{% endif %}</div>
+{% endblock %}

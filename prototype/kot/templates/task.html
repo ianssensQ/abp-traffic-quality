@@ -1,0 +1,132 @@
+{% extends "base.html" %}
+{% block title %}{{ t.title }}{% endblock %}
+{% block body %}
+<div class="narrow">
+<p class="small"><a href="/tasks">← Задачи</a></p>
+<h1>{{ t.title }}</h1>
+<p class="muted">Решает: <b>{{ roles[t.role] }}</b> · создана {{ t.created }}
+{% if run_id %} · <a href="/trace/{{ run_id }}">трассировка</a>{% endif %}</p>
+<div id="err"></div>
+{% if t.status != 'открыта' %}<div class="toast toast-ok">Задача уже решена.</div>
+{% elif t.role != role %}<div class="toast toast-warn">Решает {{ roles[t.role] }}. Вы вошли как {{ roles[role] }}: кнопки недоступны. Переключите роль в шапке.</div>{% endif %}
+<form method="post" hx-post="/task/{{ t.thread_id }}" hx-target="#err" hx-swap="innerHTML" hx-disabled-elt="find .actions button">
+<input type="hidden" name="tid" value="{{ t.id }}">
+<fieldset {{ 'disabled' if t.role != role or t.status != 'открыта' }} style="border:0;padding:0;margin:0;min-width:0">
+{% if p.kind == 'approve_request' %}
+  <div class="agent"><div class="h">Черновик запроса сети {{ p.signal.network }}</div>
+   <p class="small muted">Без вашего решения сообщение не уйдёт. Текст можно исправить.</p>
+   <textarea id="text" name="text" aria-label="Текст запроса">{{ p.draft }}</textarea></div>
+  <div class="actions">
+   <button class="btn primary" name="action" value="approve">Отправить как есть</button>
+   <button class="btn" name="action" value="edit">Отправить с правкой</button>
+   <button class="btn danger" name="action" value="reject">Отклонить: ложная тревога</button>
+  </div>
+  <input type="text" id="comment" name="comment" aria-label="Причина" placeholder="Причина — нужна, если отклоняете">
+{% elif p.kind == 'decide_reply' %}
+  <div class="card"><h2>Ответ сети</h2><div class="quote">{{ p.quote }}</div></div>
+  <div class="agent" style="margin-top:12px"><div class="h">Рекомендация агента</div>
+   <p>{{ p.rec.text }}</p>
+   {% if p.rec.found %}<details><summary class="small">Найдено в документах и прошлых решениях ({{ p.rec.found|length }})</summary>
+   <ul class="list small">{% for c in p.rec.found %}<li><b>{{ c.source }}, {{ c.ref }}</b> · сходство {{ c.score }}<br>{{ c.text }}</li>{% endfor %}</ul></details>{% endif %}
+  </div>
+  <input type="text" id="comment" name="comment" aria-label="Комментарий" placeholder="Комментарий — нужен для «ложной тревоги»: агент учтёт его в похожих случаях">
+  {% set r = p.rec.recommendation %}
+  <div class="actions">
+   <button class="btn {{ 'primary' if r=='insist' }}" name="action" value="insist">Настаивать: новый запрос</button>
+   <button class="btn {{ 'primary' if r=='false_alarm' }}" name="action" value="false_alarm">Согласиться: ложная тревога</button>
+   <button class="btn {{ 'primary' if r=='escalate' }}" name="action" value="escalate">Передать руководителю</button>
+  </div>
+{% elif p.kind in ('clarify', 'clarify_message') %}
+  <div class="card"><h2>Сообщение сети</h2><div class="quote">{{ p.quote }}</div></div>
+  <div class="agent" style="margin-top:12px"><div class="h">Агенту нужно уточнение</div>
+   <p>{{ p.problem or p.question }}</p>
+   <p class="small muted">Агент ничего не записал в журнал фактов. Он ждёт вашего решения.</p>
+   {% if p.draft %}<label for="text" class="small">Уточняющий вопрос сети (можно исправить)</label><textarea id="text" name="text">{{ p.draft }}</textarea>{% endif %}
+  </div>
+  <div class="actions">
+  {% if p.kind == 'clarify_message' %}
+   <button class="btn primary" name="action" value="approve">Отправить вопрос сети</button>
+   <button class="btn" name="action" value="edit">Отправить с правкой</button>
+   <button class="btn" name="action" value="ignore">Не отвечать</button>
+  {% else %}
+   <button class="btn primary" name="action" value="wait">Ждать ясного ответа</button>
+   <button class="btn danger" name="action" value="disabled">Считать отключённой</button>
+  {% endif %}
+  </div>
+{% elif p.kind == 'approve_claim' %}
+  <div class="agent"><div class="h">Претензия к счёту — черновик</div>
+   <p class="small muted">Сумма {{ p.total|rub }} ({{ p.share|pct }} счёта) посчитана кодом. Агент написал только текст и проверил, что сумма в нём совпадает.</p>
+   <textarea id="text" name="text" style="min-height:300px">{{ p.draft }}</textarea></div>
+  <div class="actions">
+   <button class="btn primary" name="action" value="approve">Согласовать и отправить сети</button>
+   <button class="btn" name="action" value="edit">Отправить с правкой</button>
+   <button class="btn danger" name="action" value="reject">Не отправлять</button>
+  </div>
+  <input type="text" id="comment" name="comment" aria-label="Причина" placeholder="Причина, если не отправляете (обязательно) или исправляете">
+{% elif p.kind == 'decide_dispute' %}
+  <div class="card"><h2>Возражения сети по площадкам</h2>
+  {% for a in p.analysis %}
+   <div class="card" style="margin-bottom:12px">
+    <p><b>Площадка {{ a.site }}</b></p>
+    <div class="quote">{{ a.position }}</div>
+    <div class="agent" style="margin-top:8px"><div class="h">Агент: {{ {'keep':'оставить вычет','concede':'уступить','partial':'уступить частично'}[a.recommendation] }}</div>
+     <p>{{ a.reasoning }}</p>
+     {% if a.found %}<details><summary class="small">Пункты договора ({{ a.found|length }})</summary><ul class="list small">{% for c in a.found %}<li><b>{{ c.ref }}</b>: {{ c.text }}</li>{% endfor %}</ul></details>{% endif %}
+    </div>
+    <div class="grid g2e" style="margin-top:8px">
+     <select name="c_{{ a.site }}" aria-label="Решение по площадке {{ a.site }}">
+      {% for k,v in {'keep':'Оставить вычет','concede':'Уступить','partial':'Уступить частично'}.items() %}<option value="{{k}}" {{ 'selected' if k==a.recommendation }}>{{ v }}{{ ' (рекомендация)' if k==a.recommendation }}</option>{% endfor %}
+     </select>
+     <input type="text" name="m_{{ a.site }}" placeholder="комментарий (по желанию)">
+    </div>
+   </div>
+  {% endfor %}</div>
+  <div class="actions"><button class="btn primary" name="action" value="decide">Принять решения и подготовить ответ сети</button></div>
+{% elif p.kind == 'confirm_fact' %}
+  <div class="card"><h2>Сообщение сети №{{ p.msg_no }}</h2><div class="quote">{{ p.quote }}</div></div>
+  <div class="agent" style="margin-top:12px"><div class="h">Агент: сеть подтвердила отключение</div>
+   <p>Площадка {{ p.signal.network }}:{{ p.signal.site }} отключена в {{ p.disabled_at }}. После вашего подтверждения агент запишет факт в журнал: время, номер сообщения, цитата. Это основание для вычета.</p></div>
+  <div class="actions">
+   <button class="btn primary" name="action" value="confirm">Подтвердить и записать в журнал</button>
+   <button class="btn" name="action" value="reject">Это не подтверждение — ждать дальше</button>
+  </div>
+  <input type="text" id="comment" name="comment" aria-label="Причина" placeholder="Причина, если не подтверждаете">
+{% elif p.kind == 'approve_recon' %}
+  <div class="agent"><div class="h">Файл сверки для сети {{ p.net }} · {{ p.week }}</div>
+   <p class="small muted">Только трафик этой сети. Причины и основания посчитаны кодом. Сумма новых строк: {{ p.total|rub }}. После отправки причины получат статус «заявлена».</p>
+   {% for i in p.issues %}<div class="toast toast-error">{{ i }}</div>{% endfor %}
+   <div class="pre" style="max-height:260px">{{ p.draft }}</div></div>
+  <div class="actions">
+   <button class="btn primary" name="action" value="approve" {{ 'disabled' if p.issues }}>Отправить сети</button>
+   <button class="btn" name="action" value="reject">Не отправлять</button>
+  </div>
+{% elif p.kind == 'approve_answer' %}
+  <div class="agent"><div class="h">Ответ сети на возражения — черновик</div>
+   <p class="small muted">Итог вычетов {{ p.expected|rub }} посчитан кодом по вашим решениям.{% if not p.issues %} Проверка пройдена: в тексте только данные этой сети и верная сумма.{% endif %}</p>
+   {% for i in p.issues %}<div class="toast toast-error">Проверка не прошла: {{ i }}</div>{% endfor %}
+   <textarea id="text" name="text" style="min-height:220px">{{ p.draft }}</textarea></div>
+  <div class="actions">
+   <button class="btn primary" name="action" value="approve" {{ 'disabled' if p.blocked }} title="{{ 'Исправьте текст по замечаниям' if p.blocked }}">Отправить сети</button>
+   <button class="btn" name="action" value="edit">Проверить и отправить с правкой</button>
+   <button class="btn danger" name="action" value="reject">Не отправлять ответ</button>
+  </div>
+  <input type="text" id="comment" name="comment" aria-label="Причина" placeholder="Причина, если не отправляете">
+{% endif %}
+</fieldset>
+</form>
+{% if p.signal %}{% set s = p.signal %}{% set h0 = s.rules[0] if s.rules else None %}
+<p class="sub" style="margin-top:16px"><a href="/signal/{{ s.network }}/{{ s.site }}">Площадка {{ s.network }}:{{ s.site }}</a>{% if h0 %} · {{ h0.text }}{% endif %} · под риском {{ s.money|rub }} за 7 дней</p>
+<details class="more"><summary>Почему агент так считает</summary>
+ <ul class="list small">{% for h in s.rules %}<li><span class="badge {{ 'b-fraud' if h.strength=='strong' else 'b-watch' }}">{{ 'сильный' if h.strength=='strong' else 'слабый' }}</span> {{ h.text }} <span class="muted">(порог {{ h.threshold }})</span></li>{% endfor %}
+ <li>ML-риск: {{ (s.risk|string)|replace('.',',') }} · главные признаки: {% for x in s.top %}{{ x.feature }} ({{ ('%+.2f'|format(x.contribution))|replace('.',',') }}){{ ', ' if not loop.last }}{% endfor %}</li>
+ <li>Доля в установках сети: {{ s.share|pct }} · решает {{ roles[s.role] }}{% if s.role=='head' %}: крупная площадка, больше 20% сети (регламент Р2){% endif %}</li></ul></details>{% endif %}
+<details class="more ask"><summary>Спросить агента</summary>
+ <p class="small muted">Например: «почему это фрод?», «что говорит договор?», «были похожие решения?»</p>
+ {% set obj = (p.signal.network ~ ':' ~ p.signal.site) if p.signal else (t.thread_id.split(':')[1] if ':' in t.thread_id else '') %}
+ <form hx-post="/ask/{{ obj }}" hx-target="#answers" hx-swap="beforeend" hx-on::after-request="this.reset()">
+  <input type="text" name="q" placeholder="Вопрос агенту…" aria-label="Вопрос агенту" required>
+ </form>
+ <div id="answers"></div>
+</details>
+</div>
+{% endblock %}
