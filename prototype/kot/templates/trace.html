@@ -1,11 +1,26 @@
 {% extends "base.html" %}{% from "_macros.html" import status %}
 {% block title %}Трасса{% endblock %}
 {% block body %}
+{% set G = {'morning':'Сводка','site':'Площадка','recon':'Сверка недели','claim':'Претензия и спор','clarify':'Уточнение','ask':'Вопрос агенту'} %}
+{% set N = {
+ 'collect':'Собрать данные','plan_fact':'Посчитать план-факт','detect':'Найти подозрительные площадки','write_brief':'Написать сводку','save_brief':'Сохранить сводку',
+ 'recommend':'Предложить решение','draft_request':'Составить запрос сети','send_request':'Отправить запрос','remind':'Напомнить сети','escalate':'Передать руководителю',
+ 'analyze_message':'Разобрать ответ сети','classify_reply':'Понять ответ сети','journal':'Записать факт в журнал','close_clarify':'Закрыть уточнение',
+ 'weekly_reconciliation':'Сверить неделю','reconcile':'Сверить цифры','build_file':'Собрать файл сверки','check_file':'Проверить файл','send_file':'Отправить файл',
+ 'retrieve_contract':'Найти условия договора','draft_claim':'Написать претензию','check_claim':'Проверить претензию','warn_client':'Предупредить клиента','send_claim':'Отправить претензию',
+ 'parse_objections':'Разобрать возражения сети','analyze_objection':'Разобрать возражение','draft_answer':'Написать ответ сети','check_answer':'Проверить ответ','redraft':'Переписать ответ',
+ 'send_answer':'Отправить ответ','verify_numbers':'Проверить цифры','finalize':'Завершить','rejected':'Отклонено человеком','route_question':'Выбрать источник ответа','tools':'Запросить данные','answer':'Ответить','решение человека (interrupt)':'Решение человека','событие сети / таймер':'Ответ сети или таймер'} %}
+{% set K = {'llm':('LLM','b-agent'),'code':('код','b-info'),'human':('человек','b-suspect'),'event':('событие','b-watch')} %}
+<div class="narrow">
 <p class="small"><a href="/trace">← Трассировка</a></p>
 <h1>{{ run.title }} {{ status(run.status) }}</h1>
-<p class="muted">Граф <b>{{ run.graph }}</b> · начат {{ run.started }} · LLM: {{ run.mode }}</p>
-{% for s in steps %}<div class="step {{ s.kind }} {{ 'err' if 'СБОЙ' in (s.note or '') }}">
- <b>{{ loop.index }}. {{ s.node }}</b> <span class="badge {{ {'llm':'b-agent','code':'b-info','human':'b-suspect','event':'b-watch'}[s.kind] }}">{{ {'llm':'LLM','code':'код','human':'человек','event':'событие'}[s.kind] }}</span> <span class="small muted">{{ s.ms }} мс{% if s.note %} · {{ s.note }}{% endif %}</span>
- <details><summary class="small">вход и выход</summary><div class="grid g2e"><div class="pre">{{ s.input }}</div><div class="pre">{{ s.output }}</div></div></details>
-</div>{% else %}<div class="empty">Шагов нет.</div>{% endfor %}
+<p class="sub">{{ G.get(run.graph, run.graph) }} · начат {{ run.started[:16] }} · шагов {{ steps|length }}, из них LLM {{ steps|selectattr('kind','equalto','llm')|list|length }}, решений людей {{ steps|selectattr('kind','equalto','human')|list|length }}</p>
+<p class="small muted">Нажмите на шаг, чтобы увидеть вход и выход.</p>
+{% for s in steps %}{% set base = s.node.rsplit('_',1)[0] if s.node.rsplit('_',1)[-1].isdigit() else s.node %}{% set k = K[s.kind] %}
+<details class="step {{ s.kind }} {{ 'err' if 'СБОЙ' in (s.note or '') }}"><summary title="{{ s.node }} · {{ s.ms }} мс{% if s.note %} · {{ s.note }}{% endif %}">
+ <b>{{ loop.index }}. {{ N.get(base, s.node) }}{% if base != s.node %} {{ s.node.rsplit('_',1)[-1] }}{% endif %}</b> <span class="badge {{ k[1] }}">{{ k[0] }}</span>{% if 'СБОЙ' in (s.note or '') %} <span class="small">{{ s.note }}</span>{% endif %}</summary>
+ <p class="small muted">Узел <code>{{ s.node }}</code> · {{ s.ms }} мс{% if s.note %} · {{ s.note }}{% endif %}</p>
+ <div class="grid g2e"><div><div class="small muted">Вход</div><div class="pre">{{ s.input }}</div></div><div><div class="small muted">Выход</div><div class="pre">{{ s.output }}</div></div></div>
+</details>{% else %}<div class="empty">Шагов нет.</div>{% endfor %}
+</div>
 {% endblock %}

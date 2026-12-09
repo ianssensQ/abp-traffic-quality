@@ -91,7 +91,7 @@ def role(page, name):
 
 def task(page, title):
     go(page, "/tasks?all=1", 1)
-    click(page, link(page, title))
+    click(page, page.locator(".todo li").filter(has_text=re.compile(title)).get_by_role("link", name="Открыть"))
 
 
 def demo(page, label, s=2):
@@ -221,7 +221,7 @@ def main():
 
         # 12
         go(page, "/journal", 1)
-        say(page, "Шаг 12 · 13:00 → 19:05", "Сеть Б молчит", "Через 4 рабочих часа агент напомнил сети. В конце дня — эскалация руководителю (Р3).")
+        say(page, "Шаг 12 · 13:00 → 19:05", "Сеть B молчит", "Через 4 рабочих часа агент напомнил сети. В конце дня — эскалация руководителю (Р3).")
         wait(page, 2)
         demo(page, "Конец дня")
         role(page, "Руководитель закупки")
@@ -266,7 +266,9 @@ def main():
         ask(page, "почему это фрод?")
         go(page, "/trace?graph=ask", 1)
         click(page, page.locator("main table a[href^='/trace/']"), 3)
-        scroll(page, 500); wait(page, 2)
+        for d in page.locator("details.step.llm").all()[:1]:
+            d.locator("summary").click()
+        scroll(page, 300); wait(page, 2)
         demo(page, "Починить LLM")
 
         # 18

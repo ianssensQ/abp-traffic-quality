@@ -2,9 +2,11 @@
 {% block title %}Трассировка{% endblock %}
 {% block body %}
 {% set G = {'morning':'Сводка','site':'Площадка','recon':'Сверка недели','claim':'Претензия и спор','clarify':'Уточнение','ask':'Вопрос агенту'} %}
+<div class="narrow">
 <h1>Трассировка агента</h1>
-<p class="sub">Каждый запуск графа: шаги кода и LLM, вход и выход, решения людей. Так видно, как агент пришёл к выводу.</p>
+<p class="sub">Каждый запуск агента по шагам. Откройте запуск, чтобы увидеть, как агент пришёл к выводу.</p>
 <div class="filters"><a href="/trace" class="{{ 'on' if not graph }}">все</a>{% for k,v in G.items() %}<a href="/trace?graph={{ k }}" class="{{ 'on' if graph==k }}">{{ v }}</a>{% endfor %}</div>
-<div class="card"><table><tr><th>Запуск</th><th>Граф</th><th>Начат</th><th class="n">Шагов</th><th class="n">из них LLM</th><th>Статус</th></tr>
-{% for r in runs %}<tr><td><a href="/trace/{{ r.id }}">{{ r.title }}</a></td><td>{{ G.get(r.graph, r.graph) }}</td><td>{{ r.started }}</td><td class="n">{{ r.n }}</td><td class="n">{{ r.nl }}</td><td>{{ status(r.status) }}</td></tr>{% endfor %}</table></div>
+<div class="card"><table><tr><th>Запуск</th><th>Начат</th><th>Статус</th></tr>
+{% for r in runs %}<tr><td><a href="/trace/{{ r.id }}">{{ r.title }}</a><br><span class="sub">{{ G.get(r.graph, r.graph) }} · шагов {{ r.n }}{% if r.nl %}, из них LLM {{ r.nl }}{% endif %}</span></td><td>{{ r.started[:16] }}</td><td>{{ status(r.status) }}</td></tr>{% endfor %}</table></div>
+</div>
 {% endblock %}

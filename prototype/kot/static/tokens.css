@@ -75,3 +75,6 @@ details.sec>summary::before{content:"▸";color:var(--text-muted)} details.sec[o
 details.sec>summary h2{margin:0}
 details.sec[open]>summary{margin-bottom:var(--space-3)}
 .narrow input[type=text]{margin-top:var(--space-2)}
+details.step>summary{cursor:pointer;list-style:none} details.step>summary::-webkit-details-marker{display:none}
+details.step[open]{background:var(--surface)} details.step[open]>summary{margin-bottom:var(--space-2)}
+.todo li .btn{flex:none}
