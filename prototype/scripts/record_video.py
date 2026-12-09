@@ -16,7 +16,7 @@ from playwright.sync_api import sync_playwright
 
 BASE = "http://localhost:8800"
 OUT = pathlib.Path(__file__).resolve().parents[1] / "data" / "video"
-W, H = 1440, 900
+W, H = 1280, 800
 PACE = float(sys.argv[1]) if len(sys.argv) > 1 else 1.0  # множитель пауз
 LOG = []
 
@@ -114,6 +114,7 @@ def card(page, title, html):
 
 
 def ask(page, q):
+    page.evaluate("document.querySelectorAll('details.ask').forEach(d => d.open = true)")
     inp = page.get_by_label("Вопрос агенту")
     inp.scroll_into_view_if_needed()
     inp.evaluate("e => { e.style.outline='3px solid #ef4444'; }")
@@ -152,7 +153,7 @@ def main():
         # 2
         go(page, "/")
         say(page, "Шаг 2 · пн 09.11 09:00 · UA-менеджер", "Сводка",
-            "Сверху план-факт. Ниже сводка агента и задачи вашей роли. Внизу площадки: признак, ML-риск, деньги под риском, кто решает.")
+            "Сверху — что сделать сегодня. Ниже план-факт и короткая сводка агента. Детали площадок — на вкладке «Площадки».")
         scroll(page, 450); scroll(page, 450); wait(page, 2)
 
         # 3
@@ -284,7 +285,7 @@ def main():
         say(page, "Шаг 19 · 08.12 15:00 · Руководитель", "Ответ сети на претензию",
             "1022: «двойной вычет» — агент находит п. 4.3, ошибки нет. 1015: п. 4.2 не покрывает спам — агент советует уступить.")
         task(page, "Ответ сети A на претензию")
-        for d in page.locator("main details").all():
+        for d in page.locator("main .card details").all():
             d.evaluate("e => e.open = true")
         for _ in range(4):
             scroll(page, 400, 1.8)

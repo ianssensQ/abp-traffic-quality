@@ -1,37 +1,36 @@
-{% extends "base.html" %}{% from "_macros.html" import status, risk %}
+{% extends "base.html" %}
 {% block title %}Сводка{% endblock %}
 {% block body %}
 {% set dd = b.date[8:10] ~ '.' ~ b.date[5:7] ~ '.' ~ b.date[:4] if b else '—' %}
+<div class="narrow">
 <h1>Сводка <span class="muted" style="font-weight:400">· данные за {{ dd }}</span></h1>
 {% for e in errors %}<div class="toast toast-error" role="alert">Сбой источника «{{ e.source }}» за {{ e.date }}: {{ e.detail }}</div>{% endfor %}
 {% if not brief %}<div class="card empty">Сводки ещё нет. Откройте <a href="/demo">Демо</a> и перейдите к утру рабочего дня.</div>{% else %}
-{% if pf %}<div class="kpis">{% for p in pf['items'] %}<a class="card kpi" href="/plan" style="color:inherit">
-  <div class="l">{{ p.title }} · с начала месяца</div>
-  <div class="v">{{ p.mtd|num }} <span class="small muted">из {{ p.plan_mtd|num }} по плану</span></div>
-  <span class="badge {{ 'b-fraud' if p.lag else 'b-ok' }}">{{ 'отстаём' if p.lag else 'в плане' }} {{ ('%+.1f'|format(p.dev*100))|replace('.',',') }}%</span>
-  <span class="sub">прогноз {{ p.forecast|num }} из {{ p.plan_month|num }}</span></a>{% endfor %}</div>{% endif %}
-<div class="grid g2">
- <div class="agent" role="region" aria-label="Сводка агента">
-  <div class="h">Сводка агента</div>
-  <p><b>{{ brief.headline }}</b></p>
-  <ul class="list">{% for it in brief['items'] %}<li>{{ it.text }} {% if it.link %}<a href="{{ it.link }}" aria-label="Подробнее">→</a>{% endif %}</li>{% endfor %}</ul>
-  <p class="sub">{% if brief.dropped %}Убрано пунктов с непроверенными числами: {{ brief.dropped }} · {% endif %}<a href="/trace/{{ b.run_id }}">как агент собрал сводку</a></p>
- </div>
- <div class="grid" style="align-content:start">
-  <div class="card"><h2>Ждут вашего решения</h2>
-   {% if tasks %}<ul class="list">{% for t in tasks[:6] %}<li><a href="{{ t.link }}">{{ t.title }}</a></li>{% endfor %}</ul>
-   {% if tasks|length > 6 %}<a class="small" href="/tasks">все задачи ({{ tasks|length }})</a>{% endif %}
-   {% else %}<div class="empty">Нет. Агент работает сам.</div>{% endif %}</div>
-  {% if notes %}<div class="card"><h2>Уведомления</h2><ul class="list small">{% for n in notes %}<li>{{ n.text }} {% if n.link %}<a href="{{ n.link }}">→</a>{% endif %}<div class="sub">{{ n.ts }}</div></li>{% endfor %}</ul></div>{% endif %}
- </div>
+
+<div class="card todo"><h2>Что сделать сегодня</h2>
+ {% if tasks %}<ul>{% for t in tasks[:5] %}<li><a href="{{ t.link }}">{{ t.title }}</a><a class="btn small" href="{{ t.link }}">Открыть</a></li>{% endfor %}</ul>
+ {% if tasks|length > 5 %}<a class="small" href="/tasks">ещё задачи: {{ tasks|length - 5 }}</a>{% endif %}
+ {% else %}<div class="empty">Ваших задач нет. Агент работает сам.</div>{% endif %}
 </div>
-<div class="card" style="margin-top:16px">
- <h2>Площадки с сигналами за день <a class="small" href="/sites">все площадки</a></h2>
- {% if signals %}<table><tr><th>Площадка</th><th>Главный признак</th><th>ML-риск</th><th class="n">Под риском, 7 дн.</th><th>Решает</th><th>Статус</th></tr>
- {% for s in signals %}{% set hits = s.rules|fromjson %}<tr>
-   <td><a href="/signal/{{ s.network }}/{{ s.site }}">{{ s.network }}:{{ s.site }}</a></td>
-   <td>{% if hits %}<span class="badge {{ 'b-fraud' if hits[0].strength=='strong' else 'b-watch' }}">{{ 'сильный' if hits[0].strength=='strong' else 'слабый' }}</span> {{ hits[0].text }}{% if hits|length > 1 %} <span class="sub">+ ещё {{ hits|length - 1 }}</span>{% endif %}{% endif %}<div class="sub">{{ s.action }}</div></td>
-   <td>{{ risk(s.risk) }}</td><td class="n">{{ s.money_at_risk|rub }}</td><td>{{ roles[s.assignee_role] }}</td><td>{{ status(s.status) }}</td></tr>{% endfor %}</table>
- {% else %}<div class="empty">Новых сигналов нет.</div>{% endif %}
-</div>{% endif %}
+
+{% if pf %}<div class="kpis">{% for p in pf['items'] %}<a class="card kpi" href="/plan" title="план с начала месяца {{ p.plan_mtd|num }} · прогноз {{ p.forecast|num }} из {{ p.plan_month|num }}">
+  <div class="l">{{ p.title }}</div>
+  <div class="v">{{ p.mtd|num }}</div>
+  <span class="badge {{ 'b-fraud' if p.lag else 'b-ok' }}">{{ 'отстаём' if p.lag else 'в плане' }} {{ ('%+.1f'|format(p.dev*100))|replace('.',',') }}%</span></a>{% endfor %}</div>{% endif %}
+
+<div class="agent" role="region" aria-label="Сводка агента">
+ <div class="h">Сводка агента</div>
+ <p><b>{{ brief.headline }}</b></p>
+ {% set items = brief['items'] %}
+ <ul class="list">{% for it in items[:3] %}<li>{{ it.text }} {% if it.link %}<a href="{{ it.link }}" aria-label="Подробнее">→</a>{% endif %}</li>{% endfor %}</ul>
+ {% if items|length > 3 %}<details class="more"><summary>ещё пунктов: {{ items|length - 3 }}</summary>
+ <ul class="list">{% for it in items[3:] %}<li>{{ it.text }} {% if it.link %}<a href="{{ it.link }}" aria-label="Подробнее">→</a>{% endif %}</li>{% endfor %}</ul></details>{% endif %}
+ <p class="sub">{% if brief.dropped %}Убрано пунктов с непроверенными числами: {{ brief.dropped }} · {% endif %}<a href="/trace/{{ b.run_id }}">как агент собрал сводку</a>
+ · <a href="/sites">площадки с сигналами: {{ signals|length }}</a></p>
+</div>
+
+{% if notes %}<details class="more" style="margin-top:12px"><summary>Уведомления ({{ notes|length }})</summary>
+ <ul class="list small">{% for n in notes %}<li>{{ n.text }} {% if n.link %}<a href="{{ n.link }}">→</a>{% endif %}<div class="sub">{{ n.ts }}</div></li>{% endfor %}</ul></details>{% endif %}
+{% endif %}
+</div>
 {% endblock %}

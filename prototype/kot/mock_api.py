@@ -45,7 +45,7 @@ def tracker_report(date: str):
 
 @mock.get("/tracker/orders")
 def tracker_orders(date: str):
-    """Событие first_order с order_id и суммой (только сеть Б)."""
+    """Событие first_order с order_id и суммой (только сеть B)."""
     if _fault("tracker"):
         raise HTTPException(503, "трекер недоступен")
     _not_future(date)

@@ -122,7 +122,7 @@ def plan_fact(con, day: str) -> dict:
     plan_y = q("SELECT installs_a ia, orders_b ob, budget sp FROM media_plan WHERE date=?", day) or {"ia": 0, "ob": 0, "sp": 0}
     days = (d - d.replace(day=1)).days + 1
     out = []
-    for key, title, unit in (("ia", "Установки, сеть А", "шт"), ("ob", "Первые заказы, сеть Б", "шт"), ("sp", "Расход", "₽")):
+    for key, title, unit in (("ia", "Установки, сеть A", "шт"), ("ob", "Первые заказы, сеть B", "шт"), ("sp", "Расход", "₽")):
         f, p = (fact[key] or 0), (plan[key] or 0)
         forecast = f / days * dim if days else 0
         dev = (f - p) / p if p else 0

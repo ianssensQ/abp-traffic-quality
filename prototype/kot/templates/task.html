@@ -1,29 +1,27 @@
 {% extends "base.html" %}
 {% block title %}{{ t.title }}{% endblock %}
 {% block body %}
+<div class="narrow">
 <p class="small"><a href="/tasks">← Задачи</a></p>
 <h1>{{ t.title }}</h1>
 <p class="muted">Решает: <b>{{ roles[t.role] }}</b> · создана {{ t.created }}
-{% if run_id %} · <a href="/trace/{{ run_id }}">как думала система</a>{% endif %}</p>
+{% if run_id %} · <a href="/trace/{{ run_id }}">трассировка</a>{% endif %}</p>
 <div id="err"></div>
 {% if t.status != 'открыта' %}<div class="toast toast-ok">Задача уже решена.</div>
 {% elif t.role != role %}<div class="toast toast-warn">Решает {{ roles[t.role] }}. Вы вошли как {{ roles[role] }}: кнопки недоступны. Переключите роль в шапке.</div>{% endif %}
-<div class="grid g2"><div>
 <form method="post" hx-post="/task/{{ t.thread_id }}" hx-target="#err" hx-swap="innerHTML" hx-disabled-elt="find .actions button">
 <input type="hidden" name="tid" value="{{ t.id }}">
 <fieldset {{ 'disabled' if t.role != role or t.status != 'открыта' }} style="border:0;padding:0;margin:0;min-width:0">
 {% if p.kind == 'approve_request' %}
   <div class="agent"><div class="h">Черновик запроса сети {{ p.signal.network }}</div>
-   <p class="small muted">Агент подготовил сообщение по сигналу. Без вашего решения оно не уйдёт.</p>
-   <label for="text" class="small">Текст (можно исправить)</label>
-   <textarea id="text" name="text">{{ p.draft }}</textarea></div>
-  <label class="small" for="comment">Причина, если отклоняете (обязательно) или исправляете</label>
-  <input type="text" id="comment" name="comment" placeholder="например: это витрина производителя, трафик проверен">
+   <p class="small muted">Без вашего решения сообщение не уйдёт. Текст можно исправить.</p>
+   <textarea id="text" name="text" aria-label="Текст запроса">{{ p.draft }}</textarea></div>
   <div class="actions">
    <button class="btn primary" name="action" value="approve">Отправить как есть</button>
    <button class="btn" name="action" value="edit">Отправить с правкой</button>
    <button class="btn danger" name="action" value="reject">Отклонить: ложная тревога</button>
   </div>
+  <input type="text" id="comment" name="comment" aria-label="Причина" placeholder="Причина — нужна, если отклоняете">
 {% elif p.kind == 'decide_reply' %}
   <div class="card"><h2>Ответ сети</h2><div class="quote">{{ p.quote }}</div></div>
   <div class="agent" style="margin-top:12px"><div class="h">Рекомендация агента</div>
@@ -31,8 +29,7 @@
    {% if p.rec.found %}<details><summary class="small">Найдено в документах и прошлых решениях ({{ p.rec.found|length }})</summary>
    <ul class="list small">{% for c in p.rec.found %}<li><b>{{ c.source }}, {{ c.ref }}</b> · сходство {{ c.score }}<br>{{ c.text }}</li>{% endfor %}</ul></details>{% endif %}
   </div>
-  <label class="small" for="comment">Комментарий (обязателен для «ложной тревоги»: агент учтёт его в похожих случаях)</label>
-  <input type="text" id="comment" name="comment">
+  <input type="text" id="comment" name="comment" aria-label="Комментарий" placeholder="Комментарий — нужен для «ложной тревоги»: агент учтёт его в похожих случаях">
   {% set r = p.rec.recommendation %}
   <div class="actions">
    <button class="btn {{ 'primary' if r=='insist' }}" name="action" value="insist">Настаивать: новый запрос</button>
@@ -65,7 +62,7 @@
    <button class="btn" name="action" value="edit">Отправить с правкой</button>
    <button class="btn danger" name="action" value="reject">Не отправлять</button>
   </div>
-  <label class="small" for="comment">Причина, если не отправляете (обязательно) или исправляете</label><input type="text" id="comment" name="comment">
+  <input type="text" id="comment" name="comment" aria-label="Причина" placeholder="Причина, если не отправляете (обязательно) или исправляете">
 {% elif p.kind == 'decide_dispute' %}
   <div class="card"><h2>Возражения сети по площадкам</h2>
   {% for a in p.analysis %}
@@ -93,7 +90,7 @@
    <button class="btn primary" name="action" value="confirm">Подтвердить и записать в журнал</button>
    <button class="btn" name="action" value="reject">Это не подтверждение — ждать дальше</button>
   </div>
-  <label class="small" for="comment">Причина, если не подтверждаете</label><input type="text" id="comment" name="comment">
+  <input type="text" id="comment" name="comment" aria-label="Причина" placeholder="Причина, если не подтверждаете">
 {% elif p.kind == 'approve_recon' %}
   <div class="agent"><div class="h">Файл сверки для сети {{ p.net }} · {{ p.week }}</div>
    <p class="small muted">Только трафик этой сети. Причины и основания посчитаны кодом. Сумма новых строк: {{ p.total|rub }}. После отправки причины получат статус «заявлена».</p>
@@ -113,25 +110,23 @@
    <button class="btn" name="action" value="edit">Проверить и отправить с правкой</button>
    <button class="btn danger" name="action" value="reject">Не отправлять ответ</button>
   </div>
-  <label class="small" for="comment">Причина, если не отправляете</label><input type="text" id="comment" name="comment">
+  <input type="text" id="comment" name="comment" aria-label="Причина" placeholder="Причина, если не отправляете">
 {% endif %}
 </fieldset>
 </form>
+{% if p.signal %}{% set s = p.signal %}{% set h0 = s.rules[0] if s.rules else None %}
+<p class="sub" style="margin-top:16px"><a href="/signal/{{ s.network }}/{{ s.site }}">Площадка {{ s.network }}:{{ s.site }}</a>{% if h0 %} · {{ h0.text }}{% endif %} · под риском {{ s.money|rub }} за 7 дней</p>
+<details class="more"><summary>Почему агент так считает</summary>
+ <ul class="list small">{% for h in s.rules %}<li><span class="badge {{ 'b-fraud' if h.strength=='strong' else 'b-watch' }}">{{ 'сильный' if h.strength=='strong' else 'слабый' }}</span> {{ h.text }} <span class="muted">(порог {{ h.threshold }})</span></li>{% endfor %}
+ <li>ML-риск: {{ (s.risk|string)|replace('.',',') }} · главные признаки: {% for x in s.top %}{{ x.feature }} ({{ ('%+.2f'|format(x.contribution))|replace('.',',') }}){{ ', ' if not loop.last }}{% endfor %}</li>
+ <li>Доля в установках сети: {{ s.share|pct }} · решает {{ roles[s.role] }}{% if s.role=='head' %}: крупная площадка, больше 20% сети (регламент Р2){% endif %}</li></ul></details>{% endif %}
+<details class="more ask"><summary>Спросить агента</summary>
+ <p class="small muted">Например: «почему это фрод?», «что говорит договор?», «были похожие решения?»</p>
+ {% set obj = (p.signal.network ~ ':' ~ p.signal.site) if p.signal else (t.thread_id.split(':')[1] if ':' in t.thread_id else '') %}
+ <form hx-post="/ask/{{ obj }}" hx-target="#answers" hx-swap="beforeend" hx-on::after-request="this.reset()">
+  <input type="text" name="q" placeholder="Вопрос агенту…" aria-label="Вопрос агенту" required>
+ </form>
+ <div id="answers"></div>
+</details>
 </div>
-<div>
- {% if p.signal %}{% set s = p.signal %}<div class="card"><h2>Сигнал</h2>
-  <p><a href="/signal/{{ s.network }}/{{ s.site }}">Площадка {{ s.network }}:{{ s.site }}</a></p>
-  <ul class="list small">{% for h in s.rules %}<li><span class="badge {{ 'b-fraud' if h.strength=='strong' else 'b-watch' }}">{{ 'сильный' if h.strength=='strong' else 'слабый' }}</span> {{ h.text }} <span class="muted">(порог {{ h.threshold }})</span></li>{% endfor %}
-  <li>ML-риск: {{ s.risk }} · главные признаки: {% for x in s.top %}{{ x.feature }} ({{ '%+.2f'|format(x.contribution) }}){{ ', ' if not loop.last }}{% endfor %}</li>
-  <li>Под риском за 7 дней: {{ s.money|rub }} · доля в установках сети: {{ s.share|pct }}</li>
-  <li>Маршрут: {{ roles[s.role] }}{% if s.role=='head' %} — крупная площадка, больше 20% установок сети (регламент Р2){% endif %}</li></ul></div>{% endif %}
- <div class="card" style="margin-top:12px"><h2>Спросить агента</h2>
-  <p class="small muted">Например: «почему это фрод?», «что говорит договор?», «были похожие решения?»</p>
-  {% set obj = (p.signal.network ~ ':' ~ p.signal.site) if p.signal else (t.thread_id.split(':')[1] if ':' in t.thread_id else '') %}
-  <form hx-post="/ask/{{ obj }}" hx-target="#answers" hx-swap="beforeend" hx-on::after-request="this.reset()">
-   <input type="text" name="q" placeholder="Вопрос агенту…" aria-label="Вопрос агенту" required>
-  </form>
-  <div id="answers"></div>
-  </div>
-</div></div>
 {% endblock %}

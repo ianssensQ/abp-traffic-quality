@@ -1,28 +1,42 @@
 {% extends "base.html" %}{% from "_macros.html" import status %}
 {% block title %}Закрытие месяца{% endblock %}
 {% block body %}
+{% macro row(d) %}<tr><td>{{ d.network }}</td><td><a href="/signal/{{ d.network }}/{{ d.site }}">{{ d.site }}</a></td><td>{{ d.reason }}<div class="sub">{{ d.basis }}</div></td><td class="n">{{ d.qty|num }}</td><td class="n">{{ d.amount|rub }}</td><td>{{ status(d.outcome or d.claim_status) }}</td></tr>{% endmacro %}
+<div class="narrow">
 <h1>Закрытие месяца · ноябрь 2026</h1>
-<div class="kpis">
+
+<div class="card"><h2>Где мы сейчас</h2>
+ <table><tr><th>Сеть</th><th class="n">Вычеты</th><th>Счёт сети</th><th>Претензия</th></tr>
  {% for n in ['A','B'] %}{% set i = (inv|selectattr('network','equalto',n)|list) %}{% set c = (claims|selectattr('network','equalto',n)|list) %}
- <div class="card kpi"><div class="l">Сеть {{ n }} · вычеты</div><div class="v">{{ (tot.get(n,0))|rub }}</div>
-  <div class="sub">{% if i %}счёт {{ i[0].qty|num }} шт. на {{ i[0].amount|rub }} от {{ i[0].received[:10] }}{% else %}счёта ещё нет{% endif %}</div>
-  {% if c %}<div style="margin-top:6px">Претензия: {{ status(c[0].status) }} {{ c[0].amount|rub }}</div>{% endif %}</div>{% endfor %}
- <div class="card"><h2>Календарь</h2>{% if cal %}<ul class="list small">{% for c in cal %}<li><span class="badge {{ 'b-fraud' if c.kind=='просрочка' else 'b-ok' if c.done_ts else 'b-info' }}">{{ c.due[:10] }}</span> {{ c.title }}</li>{% endfor %}</ul>{% else %}<div class="empty">Появится после счёта сети.</div>{% endif %}</div>
+ <tr><td><b>{{ n }}</b></td><td class="n"><b>{{ (tot.get(n,0))|rub }}</b></td>
+  <td>{% if i %}{{ i[0].amount|rub }} от {{ i[0].received[8:10] }}.{{ i[0].received[5:7] }}{% else %}<span class="muted">ещё нет</span>{% endif %}</td>
+  <td>{% if c %}{{ status(c[0].status) }} {{ c[0].amount|rub }}{% else %}<span class="muted">—</span>{% endif %}</td></tr>{% endfor %}</table>
+ {% set late = cal|selectattr('kind','equalto','просрочка')|list %}
+ {% set next = cal|rejectattr('kind','equalto','просрочка')|rejectattr('done_ts')|list %}
+ {% if late or next %}<h2 style="margin-top:16px">Календарь</h2><ul class="list small">
+ {% for c in late %}<li><span class="badge b-fraud">{{ c.due[:10] }}</span> {{ c.title }}</li>{% endfor %}
+ {% for c in next[:3] %}<li><span class="badge b-info">{{ c.due[:10] }}</span> {{ c.title }}</li>{% endfor %}
+ </ul>{% if next|length > 3 %}<details class="more"><summary>ещё сроков: {{ next|length - 3 }}</summary><ul class="list small">{% for c in next[3:] %}<li><span class="badge b-info">{{ c.due[:10] }}</span> {{ c.title }}</li>{% endfor %}</ul></details>{% endif %}
+ {% else %}<p class="sub" style="margin-top:12px">Сроки появятся после счёта сети.</p>{% endif %}
 </div>
-<div class="grid g2">
-<div class="card"><h2>Реестр вычетов</h2>
-{% if ded %}{% set head = ded[:10] %}
-<table><tr><th>Сеть</th><th>Площадка</th><th>Причина</th><th class="n">Шт.</th><th class="n">Сумма</th><th>Статус</th></tr>
-{% for d in head %}<tr><td>{{ d.network }}</td><td><a href="/signal/{{ d.network }}/{{ d.site }}">{{ d.site }}</a></td><td>{{ d.reason }}<div class="sub">{{ d.basis }}</div></td><td class="n">{{ d.qty|num }}</td><td class="n">{{ d.amount|rub }}</td><td>{{ status(d.outcome or d.claim_status) }}</td></tr>{% endfor %}</table>
-{% if ded|length > 10 %}<details class="more"><summary>показать остальные ({{ ded|length - 10 }})</summary><table>{% for d in ded[10:] %}<tr><td>{{ d.network }}</td><td><a href="/signal/{{ d.network }}/{{ d.site }}">{{ d.site }}</a></td><td>{{ d.reason }}<div class="sub">{{ d.basis }}</div></td><td class="n">{{ d.qty|num }}</td><td class="n">{{ d.amount|rub }}</td><td>{{ status(d.outcome or d.claim_status) }}</td></tr>{% endfor %}</table></details>{% endif %}
-{% else %}<div class="empty">Вычетов пока нет.</div>{% endif %}</div>
-<div class="grid" style="align-content:start">
- <div class="card"><h2>Претензии</h2>{% if claims %}{% for c in claims %}<p>Сеть {{ c.network }} · {{ status(c.status) }} · {{ c.amount|rub }}<span class="sub"> · отправлена {{ c.sent_ts }}</span></p><details><summary class="small">Текст претензии</summary><div class="pre">{{ c.text }}</div></details>{% endfor %}{% else %}<div class="empty">Нет.</div>{% endif %}</div>
- <div class="card"><h2>Сверка недели</h2>{% if recon %}<ul class="list small">{% for r in recon %}<li>Сеть {{ r.network }} · {{ r.week }} · строк — {{ r.rows }} <span class="sub">· отправлена {{ r.sent_ts }}</span>
-   <details><summary class="small">файл</summary><div class="pre">{{ r.body }}</div></details></li>{% endfor %}</ul>{% else %}<div class="empty">Файлы сверки готовятся по понедельникам. Отправляет UA-менеджер.</div>{% endif %}</div>
- <div class="card"><h2>Файлы CRM клиента</h2>
-  {% set bad = crm|rejectattr('status','equalto','принят')|list %}
-  {% for f in bad %}<p class="small">{{ status(f.status) }} {{ f.name }}: {{ f.reason }}</p>{% endfor %}
-  <details class="more"><summary>все файлы ({{ crm|length }})</summary><table class="small">{% for f in crm %}<tr><td>{{ f.name }}</td><td>{{ status(f.status) }}</td></tr>{% endfor %}</table></details></div>
-</div></div>
+
+<details class="sec" open><summary><h2>Реестр вычетов</h2> <span class="sub">строк — {{ ded|length }}</span></summary>
+{% if ded %}<table><tr><th>Сеть</th><th>Площадка</th><th>Причина</th><th class="n">Шт.</th><th class="n">Сумма</th><th>Статус</th></tr>
+{% for d in ded[:5] %}{{ row(d) }}{% endfor %}</table>
+{% if ded|length > 5 %}<details class="more"><summary>показать остальные ({{ ded|length - 5 }})</summary><table>{% for d in ded[5:] %}{{ row(d) }}{% endfor %}</table></details>{% endif %}
+{% else %}<div class="empty">Вычетов пока нет.</div>{% endif %}</details>
+
+<details class="sec"><summary><h2>Претензии</h2> <span class="sub">{{ claims|length or 'нет' }}</span></summary>
+{% for c in claims %}<p>Сеть {{ c.network }} · {{ status(c.status) }} · {{ c.amount|rub }}<span class="sub"> · отправлена {{ c.sent_ts }}</span></p><details class="more"><summary>текст претензии</summary><div class="pre">{{ c.text }}</div></details>{% else %}<div class="empty">Претензий нет.</div>{% endfor %}</details>
+
+<details class="sec"><summary><h2>Сверка недели</h2> <span class="sub">{% if recon %}файлов — {{ recon|length }}{% else %}по понедельникам{% endif %}</span></summary>
+{% if recon %}<ul class="list small">{% for r in recon %}<li>Сеть {{ r.network }} · {{ r.week }} · строк — {{ r.rows }} <span class="sub">· отправлена {{ r.sent_ts }}</span>
+ <details class="more"><summary>файл</summary><div class="pre">{{ r.body }}</div></details></li>{% endfor %}</ul>
+{% else %}<div class="empty">Файлы сверки готовятся по понедельникам. Отправляет UA-менеджер.</div>{% endif %}</details>
+
+{% set bad = crm|rejectattr('status','equalto','принят')|list %}
+<details class="sec" {{ 'open' if bad }}><summary><h2>Файлы CRM клиента</h2> <span class="sub">{% if bad %}отклонено — {{ bad|length }}{% else %}все приняты{% endif %}</span></summary>
+ {% for f in bad %}<p class="small">{{ status(f.status) }} {{ f.name }}: {{ f.reason }}</p>{% endfor %}
+ <details class="more"><summary>все файлы ({{ crm|length }})</summary><table class="small">{% for f in crm %}<tr><td>{{ f.name }}</td><td>{{ status(f.status) }}</td></tr>{% endfor %}</table></details></details>
+</div>
 {% endblock %}

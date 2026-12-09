@@ -19,7 +19,7 @@
   <select id="role" class="role-select" onchange="location='/role/'+this.value+'?back={{ path }}'">
     {% for k,v in roles.items() %}<option value="{{ k }}" {{ 'selected' if role==k }}>{{ v }}</option>{% endfor %}
   </select>
-  <a href="/demo" class="btn small {{ 'on' if path=='/demo' }}" title="Время, сбои, режим LLM, сброс">Демо · LLM: {{ 'Claude' if llm_mode=='claude' else 'заглушка' }}</a>
+  <a href="/demo" class="btn small {{ 'on' if path=='/demo' }}" title="Время, сбои, сброс. LLM: {{ 'Claude' if llm_mode=='claude' else 'заглушка' }}">Демо</a>
 </header>
 <main>
 {% if faults %}<div class="toast toast-warn" role="status">Включён сбой: {{ faults|join(', ') }}. Выключить — в <a href="/demo">Демо</a>.</div>{% endif %}
