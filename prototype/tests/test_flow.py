@@ -13,20 +13,45 @@ def tasks():
 
 
 def auto(overrides=None):
-    """Люди принимают рекомендации агента (или решения из overrides)."""
+    """Люди принимают рекомендации агента (или решения из overrides), пока задачи не кончатся."""
     overrides = overrides or {}
-    for th, p in tasks():
-        if th in overrides:
-            agent.resume(th, overrides[th]); continue
-        k = p["kind"]
-        if k in ("approve_request", "clarify_message", "approve_claim"):
-            agent.resume(th, {"action": "approve"})
-        elif k == "decide_reply":
-            agent.resume(th, {"action": p["rec"]["recommendation"], "comment": "согласен с агентом"})
-        elif k == "clarify":
-            agent.resume(th, {"action": "wait"})
-        elif k == "decide_dispute":
-            agent.resume(th, {"action": "decide", "choices": {}})
+    for _ in range(5):
+        todo = tasks()
+        if not todo:
+            return
+        for th, p in todo:
+            _decide(th, p, overrides)
+
+
+ANSWER_LOG = []   # что видел человек на шаге «ответ сети в споре» по сети A
+FOREIGN = "\n— площадка 2004: 5 шт."   # строка с площадкой чужой сети B
+
+
+def _decide(th, p, overrides):
+    if th in overrides:
+        agent.resume(th, overrides[th]); return
+    k = p["kind"]
+    if k == "approve_answer" and th == "claim:A:2026-11":
+        # человек дописывает площадку чужой сети → граф блокирует → человек убирает её → ответ уходит
+        ANSWER_LOG.append({"blocked": p["blocked"], "issues": p["issues"]})
+        if len(ANSWER_LOG) == 1:
+            agent.resume(th, {"action": "edit", "text": p["draft"] + FOREIGN, "by": "head"})
+        elif len(ANSWER_LOG) == 2:
+            agent.resume(th, {"action": "approve", "by": "head"})           # попытка отправить заблокированное
+        else:
+            clean = p["draft"].replace(FOREIGN, "")
+            agent.resume(th, {"action": "edit", "text": clean, "by": "head"})
+        return
+    if k == "confirm_fact":
+        agent.resume(th, {"action": "confirm", "by": "buyer"})
+    elif k in ("approve_request", "clarify_message", "approve_claim", "approve_recon", "approve_answer"):
+        agent.resume(th, {"action": "approve"})
+    elif k == "decide_reply":
+        agent.resume(th, {"action": p["rec"]["recommendation"], "comment": "согласен с агентом"})
+    elif k == "clarify":
+        agent.resume(th, {"action": "wait"})
+    elif k == "decide_dispute":
+        agent.resume(th, {"action": "decide", "choices": {}})
 
 
 def go(ts):
@@ -42,7 +67,7 @@ def month():
     auto()
     for ts in ["2026-11-09 19:05", "2026-11-10 09:00", "2026-11-10 15:00", "2026-11-12 09:00", "2026-11-13 12:00",
                "2026-11-16 09:00", "2026-11-16 13:00", "2026-11-17 09:00", "2026-11-20 09:00", "2026-12-01 09:00",
-               "2026-12-07 12:00", "2026-12-08 15:00", "2026-12-10 16:00", "2026-12-11 17:00"]:
+               "2026-12-07 12:00", "2026-12-08 15:00", "2026-12-09 12:00", "2026-12-10 16:00", "2026-12-11 17:00"]:
         go(ts)
     return first
 
@@ -100,8 +125,9 @@ def test_broken_crm_file_rejected(month):
 def test_claim_sum_matches_code(month):
     c = q("SELECT * FROM claim WHERE network='B'")[0]
     total = sum(r["amount"] for r in q("SELECT amount FROM deduction WHERE network='B' AND month='2026-11'"))
-    assert c["text"] and agent.rub(c["amount"]) in c["text"] or c["status"] == "итог спора"
-    assert abs(c["amount"] - total) < 1
+    assert c["text"] and c["status"] == "итог спора"
+    assert abs(c["amount"] - total) < 1                    # итог спора = сумма реестра
+    assert q("SELECT 1 FROM agent_step WHERE node='check_claim'")  # сумму в тексте проверил код
 
 
 def test_dispute_uses_contract(month):
@@ -164,6 +190,98 @@ def test_weekly_reconciliation_only_own_network(month):
     for x in r:
         other = "1" if x["network"] == "B" else "2"
         assert not any(line.startswith(other) for line in x["body"].splitlines()[1:])
+
+
+
+
+def test_dispute_outcome_survives_daily_recompute(month):
+    before = q("SELECT SUM(amount) a FROM deduction WHERE network='A'")[0]["a"]
+    with db.kot() as con:
+        rules.recompute_deductions(con)
+    after = q("SELECT SUM(amount) a FROM deduction WHERE network='A'")[0]["a"]
+    assert abs(before - after) < 1
+    c = q("SELECT amount FROM claim WHERE network='A'")[0]["amount"]
+    assert abs(c - after) < 1                              # претензия = реестр после спора
+
+
+def test_fact_needs_buyer_confirmation(month):
+    steps = [r["node"] for r in q("SELECT node FROM agent_step WHERE run_id=(SELECT id FROM agent_run WHERE title='Площадка A:1007')")]
+    assert "решение человека (interrupt)" in steps and "journal" in steps
+    assert steps.index("journal") > max(i for i, n in enumerate(steps) if n == "решение человека (interrupt)")
+
+
+def test_big_site_disabled_notifies_account_manager(month):
+    assert q("SELECT 1 FROM notification WHERE to_role='am' AND text LIKE '%1007%'")   # FT-08, S1
+
+
+def test_reconciliation_sent_by_buyer_and_claimed(month):
+    assert q("SELECT 1 FROM decision WHERE type='Сверка отправлена' AND author_role='buyer'")
+    claim_ts = q("SELECT sent_ts FROM claim WHERE network='B'")[0]["sent_ts"]
+    early = q("SELECT 1 FROM deduction WHERE network='B' AND claimed_ts < ?", claim_ts)
+    assert early                                            # FT-12: часть причин заявлена до претензии
+
+
+def test_answer_with_other_network_data_is_blocked(month):
+    b_sites = [r["site"] for r in q("SELECT DISTINCT site FROM site_day WHERE network='B' LIMIT 10")]
+    for s in b_sites:                                       # проверка находит каждую подложенную площадку сети B
+        assert agent.foreign_sites(f"Площадка 1022: вычет оставляем. Площадка {s}: 12 шт.", "A") == [s]
+    assert agent.foreign_sites("Претензия за 2026-11, итог 2010 ₽", "A") == []   # даты и суммы — не площадки
+    # через граф: правка с чужой площадкой → блокировка → попытка отправить → всё ещё блок → исправление → отправлено
+    assert ANSWER_LOG[0]["blocked"] is False
+    assert ANSWER_LOG[1]["blocked"] is True and "2004" in ANSWER_LOG[1]["issues"][0]
+    assert ANSWER_LOG[2]["blocked"] is True
+    c = q("SELECT status FROM claim WHERE network='A'")[0]
+    assert c["status"] == "итог спора"
+    ans = [r["output"] for r in q("SELECT output FROM agent_step WHERE node='send_answer'")]
+    assert ans
+
+
+def test_double_submit_does_not_break_graph(month):
+    from fastapi.testclient import TestClient
+    from kot import web
+    c = TestClient(web.app)
+    c.cookies.set("role", "head")
+    with db.kot() as con:
+        con.execute("INSERT INTO task(thread_id, graph, role, title, payload, status, created, link) VALUES (?,?,?,?,?,?,?,?)",
+                    ("claim:Z:dbl", "claim", "head", "тест", json.dumps({"kind": "approve_claim", "draft": "x"}), "закрыта", "2026-12-07 12:00", ""))
+        tid = db.one(con, "SELECT MAX(id) i FROM task")["i"]
+    r = c.post("/task/claim:Z:dbl", data={"action": "approve", "tid": str(tid)}, follow_redirects=False)
+    assert r.status_code == 303 and "already" in r.headers["location"]   # уже решённая задача не продолжает граф
+    assert web._resume_once(tid, "claim:Z:dbl", {"action": "approve"}) is False
+
+
+def test_claimed_rows_frozen_and_growth_goes_to_addendum(month):
+    # FT-12/13: заявленная строка не меняется задним числом; прирост уходит в следующую сверку строкой «дополнение»
+    bodies = [r["body"] for r in q("SELECT body FROM reconciliation WHERE network='A' ORDER BY id")]
+    assert any("1007;Площадка целиком" in b and "дополнение" not in b.split("1007;Площадка целиком")[1][:20] for b in bodies[:1])
+    assert any("дополнение" in b for b in bodies[1:])
+    assert not q("SELECT 1 FROM deduction WHERE claim_status='не заявлена' AND network='A'")   # к итогу всё заявлено
+
+def test_late_invoice_warning(month):
+    ev = q("SELECT * FROM calendar_event WHERE kind='просрочка'")
+    assert ev and ev[0]["network"] == "B"                   # S10: счёт сети Б опоздал
+    assert q("SELECT 1 FROM notification WHERE to_role='head' AND kind='срок'")
+
+
+def test_web_rejects_wrong_role(month):
+    from fastapi.testclient import TestClient
+    from kot.web import app
+    with db.kot() as con:
+        con.execute("INSERT INTO task(thread_id, graph, role, title, payload, status, created, link) VALUES (?,?,?,?,?,?,?,?)",
+                    ("claim:Z:test", "claim", "head", "тест", json.dumps({"kind": "approve_claim", "draft": "x"}), "открыта", "2026-12-07 12:00", ""))
+    c = TestClient(app)
+    c.cookies.set("role", "buyer")
+    r = c.post("/task/claim:Z:test", data={"action": "approve"})
+    assert r.status_code == 403
+    with db.kot() as con:
+        con.execute("DELETE FROM task WHERE thread_id='claim:Z:test'")
+
+
+def test_rag_memory_is_per_network(month):
+    with db.kot() as con:
+        con.execute("INSERT INTO decision(object, type, author_role, ts, comment) VALUES ('B:2999','Ложная тревога','buyer','2026-11-20 10:00','уникальныйтекстсетиБ')")
+    found = rag.search("уникальныйтекстсетиБ", "A", k=10, include_decisions=True)
+    assert not any("уникальныйтекстсетиБ" in x["text"] for x in found)
 
 
 def test_reset_twice_works():

@@ -1,7 +1,7 @@
 {% extends "base.html" %}{% from "_macros.html" import status %}
 {% block title %}Трасса{% endblock %}
 {% block body %}
-<p class="small"><a href="/trace">← Все запуски</a></p>
+<p class="small"><a href="/trace">← Трассировка</a></p>
 <h1>{{ run.title }} {{ status(run.status) }}</h1>
 <p class="muted">Граф <b>{{ run.graph }}</b> · начат {{ run.started }} · LLM: {{ run.mode }}</p>
 {% for s in steps %}<div class="step {{ s.kind }} {{ 'err' if 'СБОЙ' in (s.note or '') }}">

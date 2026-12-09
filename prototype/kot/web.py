@@ -78,7 +78,7 @@ def set_role(role: str, back: str = "/"):
     return r
 
 
-# ---------------- S-01 Утро ----------------
+# ---------------- S-01 Сводка ----------------
 @app.get("/", response_class=HTMLResponse)
 def morning(request: Request):
     ensure_world()
@@ -87,9 +87,11 @@ def morning(request: Request):
         day = b["date"] if b else None
         signals = db.rows(con, "SELECT * FROM signal WHERE date=? ORDER BY money_at_risk DESC", day) if day else []
         pf = rules.plan_fact(con, day) if day else None
-        errors = db.rows(con, "SELECT * FROM ingest_log WHERE status='ошибка' ORDER BY ts DESC LIMIT 5")
-        tasks = db.rows(con, "SELECT * FROM task WHERE status='открыта' ORDER BY id DESC")
-        notes = db.rows(con, "SELECT * FROM notification ORDER BY id DESC LIMIT 8")
+        since = (db.now() - timedelta(hours=24)).strftime(db.TS)  # только свежие сбои, старые — в журнале загрузок
+        errors = db.rows(con, "SELECT * FROM ingest_log WHERE status='ошибка' AND ts>=? ORDER BY ts DESC LIMIT 5", since)
+        role = request.cookies.get("role", "buyer")
+        tasks = db.rows(con, "SELECT * FROM task WHERE status='открыта' AND role=? ORDER BY id DESC", role)
+        notes = db.rows(con, "SELECT * FROM notification WHERE to_role=? ORDER BY id DESC LIMIT 3", role)
     return tpl.TemplateResponse(request, "morning.html", ctx(request, brief=json.loads(b["body"]) if b else None, b=b,
                                 signals=signals, pf=pf, errors=errors, tasks=tasks, notes=notes))
 
@@ -129,28 +131,105 @@ async def task_submit(request: Request, thread: str):
     action = form.get("action")
     with db.kot() as con:
         t = db.one(con, "SELECT * FROM task WHERE thread_id=? AND status='открыта' ORDER BY id DESC LIMIT 1", thread)
-    if not t:
-        return _go(request, "/tasks?msg=already")  # повторная отправка формы — безопасно
+    tid = form.get("tid")
+    if not t or (tid and str(t["id"]) != tid):
+        return _go(request, "/tasks?msg=already")  # форма устарела: эту задачу уже решили
     p = json.loads(t["payload"])
+    role = request.cookies.get("role", "buyer")
+    if role != t["role"]:  # решение принимает только роль, которой назначена задача (регламент Р2)
+        return HTMLResponse(f"<div class='toast toast-error' role='alert'>Решает {ROLES[t['role']]}. "
+                            f"Вы вошли как {ROLES.get(role, role)} — переключите роль в шапке.</div>", 403)
     allowed = {"approve_request": {"approve", "edit", "reject"}, "decide_reply": {"insist", "false_alarm", "escalate"},
                "clarify": {"wait", "disabled"}, "clarify_message": {"approve", "edit", "ignore"},
-               "approve_claim": {"approve", "edit", "reject"}, "decide_dispute": {"decide"}}[p["kind"]]
+               "approve_claim": {"approve", "edit", "reject"}, "decide_dispute": {"decide"},
+               "confirm_fact": {"confirm", "reject"}, "approve_recon": {"approve", "reject"},
+               "approve_answer": {"approve", "edit", "reject"}}[p["kind"]]
     if action not in allowed:  # FT-26: неизвестное действие не ломает граф
         return HTMLResponse(f"<div class='toast toast-error' role='alert'>Неизвестное действие «{action}». Доступно: {', '.join(sorted(allowed))}.</div>", 400)
-    if action in ("reject", "false_alarm") and not (form.get("comment") or "").strip():
+    if action in ("reject", "false_alarm") and p["kind"] != "approve_recon" and not (form.get("comment") or "").strip():
         return HTMLResponse("<div class='toast toast-error' role='alert'>Укажите причину. Без неё агент не сможет учесть решение в похожих случаях.</div>", 400)
-    value = {"action": action, "comment": form.get("comment", ""), "text": form.get("text") if action == "edit" else None}
+    text = (form.get("text") or "").replace("\r\n", "\n")
+    if action == "approve" and text and p.get("draft") and text.strip() != p["draft"].strip():
+        action = "edit"  # человек поправил текст и нажал «как есть» — правка не теряется
+    if action == "approve" and p.get("blocked"):
+        return HTMLResponse("<div class='toast toast-error' role='alert'>Отправка заблокирована: исправьте текст по замечаниям проверки.</div>", 400)
+    value = {"action": action, "comment": form.get("comment", ""), "text": text if action == "edit" else None, "by": role}
     if p["kind"] == "decide_dispute":
-        value = {"action": "decide", "choices": {a["site"]: form.get(f"c_{a['site']}", a["recommendation"]) for a in p["analysis"]},
+        choices = {a["site"]: form.get(f"c_{a['site']}", a["recommendation"]) for a in p["analysis"]}
+        if not set(choices.values()) <= {"keep", "concede", "partial"}:
+            return HTMLResponse("<div class='toast toast-error' role='alert'>Неизвестное решение по площадке. Выберите из списка.</div>", 400)
+        value = {"action": "decide", "by": role, "choices": choices,
                  "comments": {a["site"]: form.get(f"m_{a['site']}", "") for a in p["analysis"]}}
-    await run_in_threadpool(locked, agent.resume, thread, value)
-    return _go(request, f"/tasks?done={thread}")
+    done = await run_in_threadpool(locked, _resume_once, t["id"], thread, value)
+    return _go(request, f"/tasks?done={thread}" if done else "/tasks?msg=already")
+
+
+def _resume_once(task_id: int, thread: str, value: dict) -> bool:
+    """Под блокировкой: задача всё ещё открыта → продолжаем граф. Двойной клик второй раз ничего не делает."""
+    with db.kot() as con:
+        if not db.one(con, "SELECT 1 FROM task WHERE id=? AND status='открыта'", task_id):
+            return False
+    agent.resume(thread, value)
+    return True
 
 
 def _go(request: Request, url: str):
     if request.headers.get("HX-Request"):
         return Response(status_code=200, headers={"HX-Redirect": url})
     return RedirectResponse(url, status_code=303)
+
+
+# ---------------- S-02 Площадки (сигналы) ----------------
+def _signals(con, network: str = "", status: str = ""):
+    q = """SELECT s.* FROM signal s WHERE s.date=(SELECT MAX(date) FROM signal x WHERE x.network=s.network AND x.site=s.site)"""
+    a = []
+    if network:
+        q += " AND s.network=?"; a.append(network)
+    if status:
+        q += " AND s.status=?"; a.append(status)
+    return db.rows(con, q + " ORDER BY s.money_at_risk DESC", *a)
+
+
+@app.get("/sites", response_class=HTMLResponse)
+def sites(request: Request, network: str = "", status: str = ""):
+    with db.kot() as con:
+        rows = _signals(con, network, status)
+        statuses = [r["status"] for r in db.rows(con, "SELECT DISTINCT status FROM signal ORDER BY status")]
+    return tpl.TemplateResponse(request, "sites.html", ctx(request, rows=rows, network=network, status=status, statuses=statuses))
+
+
+# ---------------- Внутренний API (ТЗ §5.5, только чтение + resume) ----------------
+@app.get("/api/morning")
+def api_morning():
+    with db.kot() as con:
+        b = db.one(con, "SELECT * FROM brief ORDER BY date DESC LIMIT 1")
+        return {"date": b["date"] if b else None, "brief": json.loads(b["body"]) if b else None,
+                "plan_fact": rules.plan_fact(con, b["date"]) if b else None}
+
+
+@app.get("/api/signals")
+def api_signals(network: str = "", status: str = ""):
+    with db.kot() as con:
+        return [dict(r) for r in _signals(con, network, status)]
+
+
+@app.get("/api/tasks")
+def api_tasks(role: str = "buyer"):
+    with db.kot() as con:
+        return [dict(r) for r in db.rows(con, "SELECT id, thread_id, graph, role, title, created FROM task WHERE status='открыта' AND role=?", role)]
+
+
+@app.get("/api/runs/{rid}")
+def api_run(rid: str):
+    with db.kot() as con:
+        return {"run": db.one(con, "SELECT * FROM agent_run WHERE id=?", rid),
+                "steps": db.rows(con, "SELECT node, kind, input, output, ms, note FROM agent_step WHERE run_id=? ORDER BY id", rid)}
+
+
+@app.get("/api/deductions")
+def api_deductions(month: str = "2026-11"):
+    with db.kot() as con:
+        return [dict(r) for r in db.rows(con, "SELECT * FROM deduction WHERE month=? ORDER BY network, amount DESC", month)]
 
 
 # ---------------- S-03 Карточка площадки + вопрос агенту ----------------
@@ -231,11 +310,12 @@ def journal(request: Request):
 
 # ---------------- S-10 Как думала система ----------------
 @app.get("/trace", response_class=HTMLResponse)
-def traces(request: Request):
+def traces(request: Request, graph: str = ""):
     with db.kot() as con:
         runs = db.rows(con, """SELECT r.*, (SELECT COUNT(*) FROM agent_step s WHERE s.run_id=r.id) n,
-            (SELECT COUNT(*) FROM agent_step s WHERE s.run_id=r.id AND s.kind='llm') nl FROM agent_run r ORDER BY started DESC, rowid DESC LIMIT 80""")
-    return tpl.TemplateResponse(request, "traces.html", ctx(request, runs=runs))
+            (SELECT COUNT(*) FROM agent_step s WHERE s.run_id=r.id AND s.kind='llm') nl FROM agent_run r
+            WHERE (?='' OR r.graph=?) ORDER BY started DESC, rowid DESC LIMIT 80""", graph, graph)
+    return tpl.TemplateResponse(request, "traces.html", ctx(request, runs=runs, graph=graph))
 
 
 @app.get("/trace/{rid}", response_class=HTMLResponse)

@@ -3,12 +3,15 @@
 {% block body %}
 <p class="small"><a href="/tasks">← Задачи</a></p>
 <h1>{{ t.title }}</h1>
-<p class="muted">Решает: <b>{{ roles[t.role] }}</b>{% if t.role != role %} · <span class="badge b-watch">вы смотрите как {{ roles[role] }}</span>{% endif %} · создана {{ t.created }}
+<p class="muted">Решает: <b>{{ roles[t.role] }}</b> · создана {{ t.created }}
 {% if run_id %} · <a href="/trace/{{ run_id }}">как думала система</a>{% endif %}</p>
 <div id="err"></div>
-{% if t.status != 'открыта' %}<div class="toast toast-ok">Задача уже решена.</div>{% endif %}
+{% if t.status != 'открыта' %}<div class="toast toast-ok">Задача уже решена.</div>
+{% elif t.role != role %}<div class="toast toast-warn">Решает {{ roles[t.role] }}. Вы вошли как {{ roles[role] }}: кнопки недоступны. Переключите роль в шапке.</div>{% endif %}
 <div class="grid g2"><div>
-<form method="post" hx-post="/task/{{ t.thread_id }}" hx-target="#err" hx-swap="innerHTML">
+<form method="post" hx-post="/task/{{ t.thread_id }}" hx-target="#err" hx-swap="innerHTML" hx-disabled-elt="find .actions button">
+<input type="hidden" name="tid" value="{{ t.id }}">
+<fieldset {{ 'disabled' if t.role != role or t.status != 'открыта' }} style="border:0;padding:0;margin:0;min-width:0">
 {% if p.kind == 'approve_request' %}
   <div class="agent"><div class="h">Черновик запроса сети {{ p.signal.network }}</div>
    <p class="small muted">Агент подготовил сообщение по сигналу. Без вашего решения оно не уйдёт.</p>
@@ -62,6 +65,7 @@
    <button class="btn" name="action" value="edit">Отправить с правкой</button>
    <button class="btn danger" name="action" value="reject">Не отправлять</button>
   </div>
+  <label class="small" for="comment">Причина, если не отправляете (обязательно) или исправляете</label><input type="text" id="comment" name="comment">
 {% elif p.kind == 'decide_dispute' %}
   <div class="card"><h2>Возражения сети по площадкам</h2>
   {% for a in p.analysis %}
@@ -80,8 +84,38 @@
     </div>
    </div>
   {% endfor %}</div>
-  <div class="actions"><button class="btn primary" name="action" value="decide">Записать итог спора</button></div>
+  <div class="actions"><button class="btn primary" name="action" value="decide">Принять решения и подготовить ответ сети</button></div>
+{% elif p.kind == 'confirm_fact' %}
+  <div class="card"><h2>Сообщение сети №{{ p.msg_no }}</h2><div class="quote">{{ p.quote }}</div></div>
+  <div class="agent" style="margin-top:12px"><div class="h">Агент: сеть подтвердила отключение</div>
+   <p>Площадка {{ p.signal.network }}:{{ p.signal.site }} отключена в {{ p.disabled_at }}. После вашего подтверждения агент запишет факт в журнал: время, номер сообщения, цитата. Это основание для вычета.</p></div>
+  <div class="actions">
+   <button class="btn primary" name="action" value="confirm">Подтвердить и записать в журнал</button>
+   <button class="btn" name="action" value="reject">Это не подтверждение — ждать дальше</button>
+  </div>
+  <label class="small" for="comment">Причина, если не подтверждаете</label><input type="text" id="comment" name="comment">
+{% elif p.kind == 'approve_recon' %}
+  <div class="agent"><div class="h">Файл сверки для сети {{ p.net }} · {{ p.week }}</div>
+   <p class="small muted">Только трафик этой сети. Причины и основания посчитаны кодом. Сумма новых строк: {{ p.total|rub }}. После отправки причины получат статус «заявлена».</p>
+   {% for i in p.issues %}<div class="toast toast-error">{{ i }}</div>{% endfor %}
+   <div class="pre" style="max-height:260px">{{ p.draft }}</div></div>
+  <div class="actions">
+   <button class="btn primary" name="action" value="approve" {{ 'disabled' if p.issues }}>Отправить сети</button>
+   <button class="btn" name="action" value="reject">Не отправлять</button>
+  </div>
+{% elif p.kind == 'approve_answer' %}
+  <div class="agent"><div class="h">Ответ сети на возражения — черновик</div>
+   <p class="small muted">Итог вычетов {{ p.expected|rub }} посчитан кодом по вашим решениям.{% if not p.issues %} Проверка пройдена: в тексте только данные этой сети и верная сумма.{% endif %}</p>
+   {% for i in p.issues %}<div class="toast toast-error">Проверка не прошла: {{ i }}</div>{% endfor %}
+   <textarea id="text" name="text" style="min-height:220px">{{ p.draft }}</textarea></div>
+  <div class="actions">
+   <button class="btn primary" name="action" value="approve" {{ 'disabled' if p.blocked }} title="{{ 'Исправьте текст по замечаниям' if p.blocked }}">Отправить сети</button>
+   <button class="btn" name="action" value="edit">Проверить и отправить с правкой</button>
+   <button class="btn danger" name="action" value="reject">Не отправлять ответ</button>
+  </div>
+  <label class="small" for="comment">Причина, если не отправляете</label><input type="text" id="comment" name="comment">
 {% endif %}
+</fieldset>
 </form>
 </div>
 <div>

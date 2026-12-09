@@ -11,8 +11,8 @@
   <table><tr><th>Признак</th><th class="n">Вклад в риск</th></tr>{% for x in risk.top %}<tr><td>{{ x.feature }}</td><td class="n">{{ '%+.2f'|format(x.contribution) }}</td></tr>{% endfor %}</table>{% endif %}
   {% else %}<div class="empty">Мало данных за 7 дней.</div>{% endif %}
  </div>
- <div class="card"><h2>По дням</h2><table><tr><th>Дата</th><th class="n">Клики</th><th class="n">Установки</th><th class="n">Блок.</th><th class="n">Пометки</th><th class="n">CTIT&lt;10с</th><th class="n">D1</th><th class="n">Вне гео</th>{% if net=='B' %}<th class="n">Заказы</th>{% endif %}</tr>
- {% for d in days %}<tr><td>{{ d.date }}</td><td class="n">{{ d.clicks|num }}</td><td class="n">{{ d.installs }}</td><td class="n">{{ d.blocked }}</td><td class="n">{{ d.flagged }}</td><td class="n">{{ (d.fast_ctit*100)|round(0)|int }}%</td><td class="n">{{ (d.d1*100)|round(0)|int }}%</td><td class="n">{{ (d.offgeo*100)|round(0)|int }}%</td>{% if net=='B' %}<td class="n">{{ d.orders }}</td>{% endif %}</tr>{% endfor %}</table></div>
+ <div class="card"><details><summary><b>По дням</b> <span class="sub">— 14 дней</span></summary><table><tr><th>Дата</th><th class="n">Клики</th><th class="n">Установки</th><th class="n">Блок.</th><th class="n">Пометки</th><th class="n">CTIT&lt;10с</th><th class="n">D1</th><th class="n">Вне гео</th>{% if net=='B' %}<th class="n">Заказы</th>{% endif %}</tr>
+ {% for d in days %}<tr><td>{{ d.date }}</td><td class="n">{{ d.clicks|num }}</td><td class="n">{{ d.installs }}</td><td class="n">{{ d.blocked }}</td><td class="n">{{ d.flagged }}</td><td class="n">{{ (d.fast_ctit*100)|round(0)|int }}%</td><td class="n">{{ (d.d1*100)|round(0)|int }}%</td><td class="n">{{ (d.offgeo*100)|round(0)|int }}%</td>{% if net=='B' %}<td class="n">{{ d.orders }}</td>{% endif %}</tr>{% endfor %}</table></details></div>
 </div>
 <div class="grid" style="align-content:start">
  <div class="card"><h2>Спросить агента</h2>

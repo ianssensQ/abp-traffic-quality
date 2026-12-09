@@ -2,26 +2,26 @@
 <title>КОТ · {% block title %}{% endblock %}</title><link rel="stylesheet" href="/static/tokens.css"><meta name="htmx-config" content='{"responseHandling":[{"code":"204","swap":false},{"code":"[23]..","swap":true},{"code":"[45]..","swap":true,"error":false}]}'>
 <script src="/static/htmx.min.js"></script></head>
 <body>
+{% set path = request.url.path %}
 <header class="top">
-  <div class="logo">КОТ <small>прототип · искусственные данные</small></div>
-  <nav class="nav">
-    {% set path = request.url.path %}
-    <a href="/" class="{{ 'on' if path=='/' }}">Утро</a>
-    <a href="/tasks" class="{{ 'on' if path.startswith('/task') }}">Задачи {% if n_tasks %}<span class="badge b-agent">{{ n_tasks }}</span>{% endif %}</a>
-    <a href="/plan" class="{{ 'on' if path=='/plan' }}">План-факт</a>
+  <a class="logo" href="/" title="Прототип. Данные искусственные">КОТ</a>
+  <nav class="nav" aria-label="Разделы">
+    <a href="/" class="{{ 'on' if path=='/' or path=='/plan' }}">Сводка</a>
+    <a href="/tasks" class="{{ 'on' if path.startswith('/task') }}">Задачи{% if n_tasks %} <span class="badge b-agent">{{ n_tasks }}</span>{% endif %}</a>
+    <a href="/sites" class="{{ 'on' if path.startswith('/sites') or path.startswith('/signal') }}">Площадки</a>
+    <a href="/month" class="{{ 'on' if path=='/month' }}">Закрытие месяца</a>
     <a href="/journal" class="{{ 'on' if path=='/journal' }}">Журнал</a>
-    <a href="/month" class="{{ 'on' if path=='/month' }}">Месяц и спор</a>
-    <a href="/trace" class="{{ 'on' if path.startswith('/trace') }}">Как думала система</a>
-    <a href="/demo" class="{{ 'on' if path=='/demo' }}">Пульт демо</a>
+    <a href="/trace" class="{{ 'on' if path.startswith('/trace') }}">Трассировка</a>
   </nav>
   <div class="spacer"></div>
-  <div class="roles small">Роль:
-    {% for k,v in roles.items() %}<a href="/role/{{k}}?back={{ request.url.path }}" class="{{ 'on' if role==k }}">{{ v }}</a>{% endfor %}
-  </div>
-  <span class="clock" title="Время прототипа">🕘 {{ now.strftime('%d.%m.%Y %H:%M') }} · {{ ['пн','вт','ср','чт','пт','сб','вс'][now.weekday()] }}</span>
-  <span class="badge {{ 'b-ok' if llm_mode=='claude' else 'b-grey' }}" title="Режим LLM">LLM: {{ 'Claude' if llm_mode=='claude' else 'заглушка' }}</span>
+  <span class="clock small" title="Время прототипа">{{ now.strftime('%d.%m.%Y %H:%M') }}, {{ ['пн','вт','ср','чт','пт','сб','вс'][now.weekday()] }}</span>
+  <label class="small muted" for="role">Роль</label>
+  <select id="role" class="role-select" onchange="location='/role/'+this.value+'?back={{ path }}'">
+    {% for k,v in roles.items() %}<option value="{{ k }}" {{ 'selected' if role==k }}>{{ v }}</option>{% endfor %}
+  </select>
+  <a href="/demo" class="btn small {{ 'on' if path=='/demo' }}" title="Время, сбои, режим LLM, сброс">Демо · LLM: {{ 'Claude' if llm_mode=='claude' else 'заглушка' }}</a>
 </header>
 <main>
-{% if faults %}<div class="toast toast-warn" role="status">Включён сбой: {{ faults|join(', ') }}. Выключить — на <a href="/demo">пульте</a>.</div>{% endif %}
+{% if faults %}<div class="toast toast-warn" role="status">Включён сбой: {{ faults|join(', ') }}. Выключить — в <a href="/demo">Демо</a>.</div>{% endif %}
 {% block body %}{% endblock %}
 </main></body></html>

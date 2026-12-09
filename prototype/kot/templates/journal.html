@@ -1,12 +1,17 @@
 {% extends "base.html" %}{% from "_macros.html" import status %}
 {% block title %}Журнал{% endblock %}
 {% block body %}
-<h1>Журнал фактов и решений</h1>
+<h1>Журнал</h1>
 <div class="grid g2e">
-<div class="card"><h2>Подтверждённые факты (основа для претензии)</h2>{% if facts %}<table><tr><th>Площадка</th><th>Отключена</th><th>Сообщение</th><th>Цитата</th></tr>
-{% for f in facts %}<tr><td><a href="/signal/{{ f.network }}/{{ f.site }}">{{ f.network }}:{{ f.site }}</a></td><td>{{ f.confirmed_ts }}</td><td>№{{ f.msg_no }}</td><td class="small">«{{ f.quote }}»</td></tr>{% endfor %}</table>{% else %}<div class="empty">Нет.</div>{% endif %}
-<h2 style="margin-top:16px">Запросы сетям</h2><table class="small"><tr><th>Площадка</th><th>Отправлен</th><th>Срок</th><th>Статус</th></tr>{% for r in reqs %}<tr><td>{{ r.network }}:{{ r.site }}</td><td>{{ r.sent_ts }}</td><td>{{ r.deadline_ts }}</td><td>{{ status(r.status) }}</td></tr>{% endfor %}</table></div>
-<div class="card"><h2>Решения людей (память агента)</h2>{% if decisions %}<ul class="list small">{% for d in decisions %}<li>{{ d.ts }} · <b>{{ d.object }}</b> · {{ d.type }} · {{ roles.get(d.author_role, d.author_role) }}{% if d.comment %}<br>«{{ d.comment }}»{% endif %}</li>{% endfor %}</ul>{% else %}<div class="empty">Нет.</div>{% endif %}
-<h2 style="margin-top:16px">Чат с сетями</h2><ul class="list small">{% for m in msgs %}<li>{{ m.ts }} · сеть {{ m.network }} · №{{ m.msg_no }} · <b>{{ 'сеть' if m.author=='network' else 'агентство' }}</b>: {{ m.text }}</li>{% endfor %}</ul></div>
+<div class="card"><h2>Подтверждённые факты отключения</h2><p class="sub">Основа для претензии. Каждая запись — после подтверждения UA-менеджера, со ссылкой на сообщение сети.</p>
+{% if facts %}<table><tr><th>Площадка</th><th>Отключена</th><th>Сообщение</th><th>Цитата</th></tr>
+{% for f in facts %}<tr><td><a href="/signal/{{ f.network }}/{{ f.site }}">{{ f.network }}:{{ f.site }}</a></td><td>{{ f.confirmed_ts }}</td><td>№{{ f.msg_no }}</td><td class="small">«{{ f.quote }}»</td></tr>{% endfor %}</table>{% else %}<div class="empty">Нет.</div>{% endif %}</div>
+<div class="card"><h2>Запросы сетям</h2>{% if reqs %}<table class="small"><tr><th>Площадка</th><th>Отправлен</th><th>Срок ответа</th><th>Статус</th></tr>{% for r in reqs %}<tr><td><a href="/signal/{{ r.network }}/{{ r.site }}">{{ r.network }}:{{ r.site }}</a></td><td>{{ r.sent_ts }}</td><td>{{ r.deadline_ts }}</td><td>{{ status(r.status) }}{% if r.reminders %} <span class="sub">напоминаний: {{ r.reminders }}</span>{% endif %}</td></tr>{% endfor %}</table>{% else %}<div class="empty">Нет.</div>{% endif %}</div>
+</div>
+<div class="grid g2e" style="margin-top:16px">
+<div class="card"><details><summary><b>Решения людей</b> <span class="sub">— память агента, {{ decisions|length }}</span></summary>
+ <ul class="list small">{% for d in decisions %}<li>{{ d.ts }} · <b>{{ d.object }}</b> · {{ d.type }} · {{ roles.get(d.author_role, d.author_role) }}{% if d.comment %}<br>«{{ d.comment }}»{% endif %}</li>{% endfor %}</ul></details></div>
+<div class="card"><details><summary><b>Чат с сетями</b> <span class="sub">— последние {{ msgs|length }} сообщений</span></summary>
+ <ul class="list small">{% for m in msgs %}<li>{{ m.ts }} · сеть {{ m.network }} · №{{ m.msg_no }} · <b>{{ 'сеть' if m.author=='network' else 'агентство' }}</b>: {{ m.text }}</li>{% endfor %}</ul></details></div>
 </div>
 {% endblock %}

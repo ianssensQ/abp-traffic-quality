@@ -5,5 +5,5 @@
 <span class="badge {{ m.get(s,'b-grey') }}">{{ s or '—' }}</span>
 {%- endmacro %}
 {% macro risk(r) -%}
-{% if r is none %}<span class="badge b-grey">нет оценки</span>{% elif r>=0.7 %}<span class="badge b-fraud">фрод · {{ '%.2f'|format(r) }}</span>{% elif r>=0.4 %}<span class="badge b-suspect">подозрение · {{ '%.2f'|format(r) }}</span>{% else %}<span class="badge b-watch">наблюдение · {{ '%.2f'|format(r) }}</span>{% endif %}
+{% if r is none %}<span class="badge b-grey">нет оценки</span>{% elif r>=0.7 %}<span class="badge b-fraud">фрод · {{ ('%.2f'|format(r))|replace('.',',') }}</span>{% elif r>=0.4 %}<span class="badge b-suspect">подозрение · {{ ('%.2f'|format(r))|replace('.',',') }}</span>{% else %}<span class="badge b-watch">наблюдение · {{ ('%.2f'|format(r))|replace('.',',') }}</span>{% endif %}
 {%- endmacro %}

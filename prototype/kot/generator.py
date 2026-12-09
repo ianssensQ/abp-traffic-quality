@@ -151,7 +151,7 @@ def generate(seed: int = SEED) -> dict:
     w.executemany("INSERT INTO w_order VALUES (?,?,?,?,?,?,?,?)", order_rows)
 
     # План: ровный по дням, кроме недели распродажи 23–29.11 (нелинейный план).
-    for d in daterange(date(2026, 11, 1), date(2026, 12, 20)):
+    for d in daterange(date(2026, 11, 1), date(2026, 12, 31)):
         k = 1.25 if date(2026, 11, 23) <= d <= date(2026, 11, 29) else 1.0
         inst_a = int(sum(base_a.values()) * 0.97 * k)
         ord_b = int(sum(base_b.values()) * 0.22 * k)

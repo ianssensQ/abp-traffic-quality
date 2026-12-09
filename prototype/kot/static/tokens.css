@@ -50,3 +50,12 @@ details summary{cursor:pointer}
 .top{flex-wrap:wrap;row-gap:var(--space-1)} .logo small{display:block;font-size:var(--fs-12)}
 td.n,th.n{white-space:nowrap}
 .step.human{border-color:var(--suspect)} .step.event{border-color:var(--watch)}
+/* v1.1: компактная шапка */
+.logo{color:var(--text);font-size:var(--fs-20);letter-spacing:.04em} .logo:hover{text-decoration:none}
+.role-select{width:auto;padding:var(--space-1) var(--space-2)}
+.btn.small{padding:var(--space-1) var(--space-3);font-size:var(--fs-12)} .btn.on{background:var(--info-bg);color:var(--info)}
+.kpis{display:grid;grid-template-columns:repeat(3,1fr);gap:var(--space-4);margin-bottom:var(--space-4)}
+@media (max-width:900px){.kpis{grid-template-columns:1fr}}
+.filters{display:flex;gap:var(--space-2);flex-wrap:wrap;margin-bottom:var(--space-3)} .filters a{padding:2px var(--space-3);border:1px solid var(--border);border-radius:var(--radius-badge);font-size:var(--fs-12)} .filters a.on{background:var(--info-bg);border-color:var(--info)}
+details.more>summary{color:var(--primary);font-size:var(--fs-12);margin-top:var(--space-2)}
+.sub{font-size:var(--fs-12);color:var(--text-muted)}

@@ -1,7 +1,8 @@
 {% extends "base.html" %}
-{% block title %}Пульт демо{% endblock %}
+{% block title %}Демо{% endblock %}
 {% block body %}
-<h1>Пульт демо</h1>
+<h1>Демо-пульт</h1>
+<p class="sub">Только для показа: управляет временем прототипа и включает сбои. Данные искусственные.</p>
 {% if log %}<div class="toast toast-warn">{{ log }}</div>{% endif %}
 <div class="grid g3">
  <div class="card"><h2>Время прототипа</h2><p class="muted small">Сейчас {{ now.strftime('%d.%m.%Y %H:%M') }}. При переходе система проходит каждое рабочее утро по порядку.</p>
@@ -24,8 +25,8 @@
  </div>
 </div>
 <div class="grid g2e" style="margin-top:16px">
- <div class="card"><h2>Пороги (настройки, ТЗ §5.6)</h2><table class="small">{% for k,v in defaults.items() %}<tr><td>{{ k }}</td><td>
-  <form method="post" action="/demo/setting" style="display:flex;gap:8px"><input type="hidden" name="key" value="{{ k }}"><input type="number" step="any" name="value" value="{{ (settings|selectattr('key','equalto',k)|map(attribute='value')|first) or v }}" aria-label="{{ k }}"><button class="btn">ок</button></form></td></tr>{% endfor %}</table></div>
+ <div class="card"><details><summary><b>Пороги правил</b> <span class="sub">— настройки, ТЗ §5.6</span></summary><table class="small">{% for k,v in defaults.items() %}<tr><td>{{ k }}</td><td>
+  <form method="post" action="/demo/setting" style="display:flex;gap:8px"><input type="hidden" name="key" value="{{ k }}"><input type="number" step="any" name="value" value="{{ (settings|selectattr('key','equalto',k)|map(attribute='value')|first) or v }}" aria-label="{{ k }}"><button class="btn">ок</button></form></td></tr>{% endfor %}</table></details></div>
  <div class="card"><h2>Сброс</h2><p class="small muted">Заново создать мир (seed 42) и вернуться к 09.11.2026 09:00.</p><form method="post" action="/demo/reset"><button class="btn danger">Сбросить мир</button></form>
  <h2 style="margin-top:16px">Сценарии в данных</h2><ul class="list small">
  <li>S1 · A:1007 подмена клика, крупная площадка → руководитель</li><li>S2 · A:1015 спам кликами, сеть спорит</li><li>S3 · A:1022 боты, сигнал появится 12.11</li>

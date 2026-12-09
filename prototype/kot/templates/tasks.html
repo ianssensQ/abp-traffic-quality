@@ -5,11 +5,11 @@
 {% if request.query_params.get('msg')=='already' %}<div class="toast toast-warn" role="status">Эта задача уже решена. Повторная отправка ничего не изменила.</div>{% endif %}
 <h1>Задачи · {{ roles[role] }} {% if not all %}<a class="small" href="/tasks?all=1">показать все роли</a>{% else %}<a class="small" href="/tasks">только мои</a>{% endif %}</h1>
 <div class="grid g2"><div class="card">
-{% if tasks %}<table><tr><th>Задача</th><th>Роль</th><th>Создана</th><th></th></tr>
-{% for t in tasks %}<tr><td><a href="{{ t.link }}">{{ t.title }}</a></td><td>{{ roles[t.role] }}</td><td>{{ t.created }}</td><td><span class="badge b-agent">ждёт решения</span></td></tr>{% endfor %}</table>
+{% if tasks %}<table><tr><th>Задача</th><th>Роль</th><th>Создана</th></tr>
+{% for t in tasks %}<tr><td><a href="{{ t.link }}">{{ t.title }}</a></td><td>{{ roles[t.role] }}</td><td>{{ t.created }}</td></tr>{% endfor %}</table>
 {% else %}<div class="empty">Задач для вашей роли нет. Агент работает сам.</div>{% endif %}
-<h2 style="margin-top:24px">Решённые недавно</h2>
-<ul class="list small">{% for t in done %}<li>{{ status('закрыта') }} {{ t.title }} · {{ roles[t.role] }}</li>{% endfor %}</ul>
+<details class="more" style="margin-top:16px"><summary>Решённые недавно ({{ done|length }})</summary>
+<ul class="list small">{% for t in done %}<li>{{ t.title }} · {{ roles[t.role] }}</li>{% endfor %}</ul></details>
 </div>
 <div class="card"><h2>Уведомления для роли</h2>{% if notes %}<ul class="list small">{% for n in notes %}<li>{{ n.ts }} · {{ n.text }} {% if n.link %}<a href="{{ n.link }}">→</a>{% endif %}</li>{% endfor %}</ul>{% else %}<div class="empty">Нет.</div>{% endif %}</div></div>
 {% endblock %}

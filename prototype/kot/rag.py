@@ -21,6 +21,8 @@ def _corpus(network: str | None, include_decisions: bool):
         items.append({"source": d["doc"], "ref": f"п. {d['clause']}" if not d["clause"].startswith("Р") else d["clause"],
                       "text": d["text"], "kind": "документ"})
     for d in decs:
+        if network and not d["object"].startswith(network + ":"):
+            continue  # память не смешивает сети (Р1)
         items.append({"source": "Журнал решений", "ref": f"{d['object']} · {d['ts']}", "text": f"{d['type']}: {d['comment']}",
                       "kind": "решение"})
     return items

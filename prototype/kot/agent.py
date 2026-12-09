@@ -1,6 +1,7 @@
 """ИИ-агент КОТ на LangGraph. Три графа и диалог.
 
 morning  — утро: сбор, правила, ML, план-факт, сводка (навыки A, B, C, F).
+recon    — сверка недели: файл сети → проверка «только эта сеть» → UA-менеджер отправляет (FT-12).
 site     — площадка: запрос сети → подтверждение человека → ожидание → разбор ответа → журнал (навыки D, E, H).
 claim    — закрытие месяца: расчёт → претензия с опорой на договор (RAG) → подтверждение → спор (навыки G, H).
 clarify  — непонятное сообщение сети: агент задаёт уточняющий вопрос человеку.
@@ -26,7 +27,7 @@ from pydantic import BaseModel, Field
 from . import db, ingest, ml, rag, rules
 from .llm import call, trace
 
-ROLE = {"buyer": "Баер", "head": "Руководитель закупки", "am": "Аккаунт-менеджер"}
+ROLE = {"buyer": "UA-менеджер", "head": "Руководитель закупки", "am": "Аккаунт-менеджер"}
 
 
 def rub(x) -> str:
@@ -35,6 +36,10 @@ def rub(x) -> str:
 
 def lc(t: str) -> str:
     return t[:1].lower() + t[1:]
+
+
+def num(x) -> str:
+    return f"{x:,.0f}".replace(",", " ")
 
 
 def pct(x) -> str:
@@ -172,30 +177,13 @@ def m_plan(s: S):
 
 @code("weekly_reconciliation")
 def m_weekly(s: S):
-    """FT-12. По понедельникам: файл сверки для каждой сети — только её данные (Р1)."""
-    day = date.fromisoformat(s["day"])
+    """FT-12. По понедельникам агент готовит файл сверки для каждой сети. Отправляет UA-менеджер (граф recon)."""
     if db.now().weekday() != 0:
         return {}
-    start, end = (day - timedelta(days=6)).isoformat(), day.isoformat()
-    sent = []
-    with db.kot() as con:
-        for net in ("A", "B"):
-            week = f"{start}…{end}"
-            if db.one(con, "SELECT 1 FROM reconciliation WHERE network=? AND week=?", net, week):
-                continue
-            rows = db.rows(con, """SELECT d.site, d.reason, d.qty, d.amount, d.claim_status FROM deduction d
-                                  WHERE d.network=? AND d.month=? ORDER BY d.amount DESC""", net, start[:7])
-            facts = db.rows(con, "SELECT site, confirmed_ts, msg_no FROM fact_journal WHERE network=?", net)
-            body = "площадка;причина;шт.;сумма;основание" + chr(10) + chr(10).join(
-                f"{r['site']};{r['reason']};{r['qty']};{r['amount']:.0f};" +
-                next((f"отключение подтверждено {f['confirmed_ts']}, сообщение №{f['msg_no']}" for f in facts if f["site"] == r["site"]), "данные трекера/CRM")
-                for r in rows)
-            con.execute("INSERT INTO reconciliation(network, week, sent_ts, rows, body) VALUES (?,?,?,?,?)",
-                        (net, week, db.now().strftime(db.TS), len(rows), body))
-            sent.append((net, week, body, len(rows)))
-    for net, week, body, n in sent:
-        ingest.post(f"network/{net}/reconciliation", {"title": f"Сверка {week}: {n} строк", "body": body})
-    return {"outcome": f"файлы сверки отправлены: {len(sent)}"}
+    day = date.fromisoformat(s["day"])
+    week = f"{(day - timedelta(days=6)).isoformat()}…{day.isoformat()}"
+    started = [net for net in ("A", "B") if start_recon(net, week)]
+    return {"outcome": f"файлы сверки подготовлены: {', '.join(started) or 'нет новых строк'}"}
 
 
 def m_route(s: S):
@@ -207,7 +195,7 @@ def _brief_stub(s: S) -> dict:
     d = s["data"]
     items = []
     for e in s.get("errors", []):
-        items.append({"text": f"Внимание: {e}. Сводка собрана без этих данных.", "numbers": [], "link": "/settings"})
+        items.append({"text": f"Внимание: {e}. Сводка собрана без этих данных.", "numbers": [], "link": "/month" if e.startswith("CRM") else "/demo"})
     for z in d["signals"][:6]:
         main = z["rules"][0]["text"] if z["rules"] else "высокий риск по ML"
         who = ROLE[z["role"]]
@@ -215,7 +203,7 @@ def _brief_stub(s: S) -> dict:
                       "numbers": [rub(z["money"])], "link": f"/signal/{z['network']}/{z['site']}"})
     for p in d["plan"]["items"]:
         if p["lag"]:
-            items.append({"text": f"{p['title']}: факт с начала месяца отстаёт от плана на {pct(-p['dev'])}. Прогноз на месяц — {p['forecast']:,.0f} при плане {p['plan_month']:,.0f}.".replace(",", " "),
+            items.append({"text": f"{p['title']}: факт с начала месяца отстаёт от плана на {pct(-p['dev'])}. Прогноз на месяц — {num(p['forecast'])} при плане {num(p['plan_month'])}.",
                           "numbers": [pct(-p["dev"])], "link": "/plan"})
     if d["deductions"]["n"]:
         items.append({"text": f"Предварительный расчёт вычетов за месяц: {rub(d['deductions']['a'])}.", "numbers": [rub(d["deductions"]["a"])], "link": "/month"})
@@ -254,7 +242,7 @@ def m_verify(s: S):
 @code("degraded")
 def m_degraded(s: S):
     return {"draft": {"headline": f"Нет данных трекера за {s['day']}. Сводка не собрана.",
-                      "items": [{"text": f"Источник: {e}. Повторим сбор при следующем запуске.", "numbers": [], "link": "/settings"} for e in s.get("errors", [])],
+                      "items": [{"text": f"Источник: {e}. Повторим сбор при следующем запуске.", "numbers": [], "link": "/demo"} for e in s.get("errors", [])],
                       "meta": {"mode": "code"}}}
 
 
@@ -318,7 +306,7 @@ def _draft_stub(s: S) -> dict:
 
 def s_draft(s: S):
     obj, meta = call(s["run_id"], "draft_request",
-                     "Ты баер агентства. Напиши короткое сообщение рекламной сети по-русски. Используй только факты и числа из данных.",
+                     "Ты UA-менеджер агентства. Напиши короткое сообщение рекламной сети по-русски. Используй только факты и числа из данных.",
                      json.dumps({"signal": s["signal"], "round": s.get("round", 1)}, ensure_ascii=False, default=str),
                      Draft, lambda: _draft_stub(s), effort="low")
     return {"draft": obj.model_dump(), "round": s.get("round", 1)}
@@ -349,7 +337,7 @@ def s_send(s: S):
         con.execute("UPDATE signal SET status='в работе' WHERE network=? AND site=?", (z["network"], z["site"]))
         con.execute("INSERT INTO decision(object, type, author_role, ts, comment, agent_run_id) VALUES (?,?,?,?,?,?)",
                     (f"{z['network']}:{z['site']}", "Запрос отправлен" if d["action"] == "approve" else "Запрос исправлен и отправлен",
-                     z["role"], now.strftime(db.TS), d.get("comment", ""), s["run_id"]))
+                     d.get("by") or z["role"], now.strftime(db.TS), d.get("comment", ""), s["run_id"]))
     return {"outcome": f"отправлено, msg_no={r['msg_no']}"}
 
 
@@ -359,7 +347,7 @@ def s_rejected(s: S):
     with db.kot() as con:
         con.execute("UPDATE signal SET status='закрыт' WHERE network=? AND site=?", (z["network"], z["site"]))
         con.execute("INSERT INTO decision(object, type, author_role, ts, comment, agent_run_id) VALUES (?,?,?,?,?,?)",
-                    (f"{z['network']}:{z['site']}", "Ложная тревога", z["role"], db.now().strftime(db.TS),
+                    (f"{z['network']}:{z['site']}", "Ложная тревога", d.get("by") or z["role"], db.now().strftime(db.TS),
                      d.get("comment") or "человек отклонил рекомендацию", s["run_id"]))
     return {"outcome": "закрыто как ложная тревога"}
 
@@ -425,10 +413,23 @@ def s_classify(s: S):
 def s_after_cls(s: S):
     c = s["cls"]
     if c["intent"] == "confirmed_disabled" and c["site"] == s["signal"]["site"]:
-        return "journal"
+        return "confirm_fact"
     if c["intent"] == "unclear":
         return "ask_human"
     return "recommend"
+
+
+def s_confirm_fact(s: S):
+    """FT-10: агент предлагает тип ответа, UA-менеджер подтверждает. Только после этого — запись в журнал."""
+    z, c = s["signal"], s["cls"]
+    d = interrupt({"kind": "confirm_fact", "role": "buyer", "title": f"Подтвердить факт: сеть {z['network']} отключила {z['site']}",
+                   "quote": c["quote"], "msg_no": s["reply"].get("msg_no"), "disabled_at": c["disabled_at"] or s["reply"]["ts"][11:16],
+                   "signal": z})
+    return {"decision": d}
+
+
+def s_after_confirm(s: S):
+    return "journal" if s["decision"]["action"] == "confirm" else "wait"
 
 
 @code("journal")
@@ -441,6 +442,9 @@ def s_journal(s: S):
                     (z["network"], z["site"], "disabled", ts, m["msg_no"], c["quote"], "сеть", s["run_id"]))
         con.execute("UPDATE net_request SET status='подтверждено' WHERE network=? AND site=? AND status IN ('ждём ответа','эскалация','ответ получен')", (z["network"], z["site"]))
         con.execute("UPDATE signal SET status='закрыт' WHERE network=? AND site=?", (z["network"], z["site"]))
+    if z.get("role") == "head":  # FT-08: крупная площадка отключена → аккаунт-менеджер знает
+        notify("am", "крупная площадка", f"Сеть {z['network']} отключила крупную площадку {z['site']} ({pct(z.get('share', 0))} установок сети). "
+                                         f"Объём закупки снизится — предупредите клиента.", f"/signal/{z['network']}/{z['site']}")
     return {"outcome": f"факт отключения записан в журнал: {ts}, сообщение №{m['msg_no']}"}
 
 
@@ -468,7 +472,7 @@ def s_recommend(s: S):
     cites = rag.search(s["reply"]["text"] + " " + (z["rules"][0]["text"] if z["rules"] else ""), z["network"], k=2) + \
         [c for c in rag.search(f"площадка {z['site']} ложная тревога высокий CR", z["network"], include_decisions=True, k=3) if c["kind"] == "решение"][:1]
     obj, meta = call(s["run_id"], "recommend",
-                     "Ты помогаешь баеру решить, что делать с ответом сети. Опирайся на признаки и найденные пункты договора и прошлые решения.",
+                     "Ты помогаешь UA-менеджеру решить, что делать с ответом сети. Опирайся на признаки и найденные пункты договора и прошлые решения.",
                      json.dumps({"signal": z, "reply": s["cls"], "round": s.get("round", 1), "found": cites}, ensure_ascii=False, default=str),
                      Rec, lambda: _rec_stub(s, cites), effort="medium")
     return {"rec": {**obj.model_dump(), "found": cites}}
@@ -497,7 +501,7 @@ def s_escalate_head(s: S):
     with db.kot() as con:
         con.execute("UPDATE net_request SET status='спор у руководителя' WHERE network=? AND site=?", (z["network"], z["site"]))
         con.execute("INSERT INTO decision(object, type, author_role, ts, comment, agent_run_id) VALUES (?,?,?,?,?,?)",
-                    (f"{z['network']}:{z['site']}", "Передано руководителю", "buyer", db.now().strftime(db.TS),
+                    (f"{z['network']}:{z['site']}", "Передано руководителю", s["decision"].get("by") or "buyer", db.now().strftime(db.TS),
                      s["decision"].get("comment", "сеть не согласна два раза"), s["run_id"]))
     notify("head", "спор", f"Площадка {z['network']}:{z['site']}: сеть два раза не согласна. Площадка войдёт в претензию месяца.",
            f"/signal/{z['network']}/{z['site']}")
@@ -525,14 +529,16 @@ def build_site():
     for n, f in [("draft_request", s_draft), ("approve", s_approve), ("send_request", s_send), ("rejected", s_rejected),
                  ("wait", s_wait), ("remind", s_remind), ("escalate", s_escalate), ("classify_reply", s_classify),
                  ("journal", s_journal), ("recommend", s_recommend), ("decide", s_decide), ("redraft", s_redraft),
-                 ("escalate_head", s_escalate_head), ("ask_human", s_ask_human), ("journal_manual", s_journal_manual)]:
+                 ("escalate_head", s_escalate_head), ("ask_human", s_ask_human), ("journal_manual", s_journal_manual),
+                 ("confirm_fact", s_confirm_fact)]:
         g.add_node(n, f)
     g.add_edge(START, "draft_request"); g.add_edge("draft_request", "approve")
     g.add_conditional_edges("approve", s_after_approve, {"send": "send_request", "rejected": "rejected"})
     g.add_edge("send_request", "wait")
     g.add_conditional_edges("wait", s_after_wait, {"classify": "classify_reply", "remind": "remind", "escalate": "escalate"})
     g.add_edge("remind", "wait"); g.add_edge("escalate", "wait")
-    g.add_conditional_edges("classify_reply", s_after_cls, {"journal": "journal", "ask_human": "ask_human", "recommend": "recommend"})
+    g.add_conditional_edges("classify_reply", s_after_cls, {"confirm_fact": "confirm_fact", "ask_human": "ask_human", "recommend": "recommend"})
+    g.add_conditional_edges("confirm_fact", s_after_confirm, {"journal": "journal", "wait": "wait"})
     g.add_edge("recommend", "decide")
     g.add_conditional_edges("decide", s_after_decide, {"redraft": "redraft", "rejected": "rejected", "escalate_head": "escalate_head"})
     g.add_edge("redraft", "draft_request")
@@ -583,6 +589,74 @@ def build_clarify():
     g = StateGraph(S)
     g.add_node("analyze_message", c_analyze); g.add_node("ask", c_ask); g.add_node("close_clarify", c_close)
     g.add_edge(START, "analyze_message"); g.add_edge("analyze_message", "ask"); g.add_edge("ask", "close_clarify"); g.add_edge("close_clarify", END)
+    return g
+
+
+# =====================================================================
+# 3b. ЕЖЕНЕДЕЛЬНАЯ СВЕРКА (FT-12)
+# =====================================================================
+
+def foreign_sites(text: str, net: str) -> list[str]:
+    """Проверка «только данные этой сети» (Р1): номера площадок другой сети в тексте."""
+    other = "B" if net == "A" else "A"
+    with db.kot() as con:
+        theirs = {r["site"] for r in db.rows(con, "SELECT DISTINCT site FROM site_day WHERE network=?", other)}
+    clean = re.sub(r"\d{4}-\d{2}(-\d{2})?|\d{1,2}\.\d{2}\.\d{4}", " ", text)          # даты — не номера площадок
+    clean = re.sub(r"\b\d{4}\s*(₽|руб|шт)", " ", clean)                                  # суммы и штуки
+    return sorted({x for x in re.findall(r"\b(\d{4})\b", clean) if x in theirs})
+
+
+@code("build_file")
+def r_build(s: S):
+    net = s["net"]
+    with db.kot() as con:
+        rows = db.rows(con, """SELECT site, reason, qty, amount, basis FROM deduction
+                              WHERE network=? AND month=? AND claim_status='не заявлена' ORDER BY amount DESC""", net, s["month"])
+        facts = db.rows(con, "SELECT site, confirmed_ts, msg_no FROM fact_journal WHERE network=?", net)
+    body = "площадка;причина;шт.;сумма;основание" + chr(10) + chr(10).join(
+        f"{r['site']};{r['reason']};{r['qty']};{r['amount']:.0f};" +
+        next((f"отключение подтверждено {f['confirmed_ts']}, сообщение №{f['msg_no']}" for f in facts if f["site"] == r["site"]), r["basis"])
+        for r in rows)
+    return {"data": {"rows": [dict(r) for r in rows], "body": body, "total": sum(r["amount"] for r in rows)}}
+
+
+@code("check_file")
+def r_check(s: S):
+    bad = foreign_sites(s["data"]["body"], s["net"])
+    return {"data": {**s["data"], "issues": [f"в файле площадки другой сети: {', '.join(bad)}"] if bad else []}}
+
+
+def r_approve(s: S):
+    d = s["data"]
+    v = interrupt({"kind": "approve_recon", "role": "buyer", "title": f"Сверка недели для сети {s["net"]}: строк — {len(d["rows"])}",
+                   "draft": d["body"], "total": d["total"], "week": s["day"], "issues": d["issues"], "net": s["net"]})
+    return {"decision": v}
+
+
+@code("send_file")
+def r_send(s: S):
+    net, d = s["net"], s["data"]
+    now = db.now().strftime(db.TS)
+    ingest.post(f"network/{net}/reconciliation", {"title": f"Сверка {s["day"]}: строк — {len(d["rows"])}", "body": d["body"]})
+    with db.kot() as con:
+        con.execute("INSERT INTO reconciliation(network, week, sent_ts, rows, body) VALUES (?,?,?,?,?)", (net, s["day"], now, len(d["rows"]), d["body"]))
+        for r in d["rows"]:
+            con.execute("UPDATE deduction SET claim_status='заявлена', claimed_ts=? WHERE network=? AND month=? AND site=? AND reason=? AND claim_status='не заявлена'",
+                        (now, net, s["month"], r["site"], r["reason"]))
+        con.execute("INSERT INTO decision(object, type, author_role, ts, comment, agent_run_id) VALUES (?,?,?,?,?,?)",
+                    (f"{net}:сверка", "Сверка отправлена", s["decision"].get("by") or "buyer", now, s["day"], s["run_id"]))
+    return {"outcome": f"файл отправлен сети {net}, причины получили статус «заявлена»"}
+
+
+def build_recon():
+    g = StateGraph(S)
+    g.add_node("build_file", r_build); g.add_node("check_file", r_check); g.add_node("approve", r_approve); g.add_node("send_file", r_send)
+    g.add_edge(START, "build_file")
+    g.add_conditional_edges("build_file", lambda s: "check" if s["data"]["rows"] else "empty", {"check": "check_file", "empty": END})
+    g.add_edge("check_file", "approve")
+    g.add_conditional_edges("approve", lambda s: "send" if s["decision"]["action"] == "approve" and not s["data"]["issues"] else "stop",
+                            {"send": "send_file", "stop": END})
+    g.add_edge("send_file", END)
     return g
 
 
@@ -679,7 +753,7 @@ def k_warn(s: S):
     d = s["data"]
     if d["warn_client"]:
         notify("am", "клиент", f"Сеть {s['net']}: вычеты {rub(d['total'])} — это {pct(d['share'])} счёта. "
-                               f"По регламенту Р4 предупредите клиента до отправки претензии.", f"/claim/{s['net']}/{s['month']}")
+                               f"По регламенту Р4 предупредите клиента до отправки претензии.", "/month")
         return {"outcome": "аккаунт-менеджер уведомлён (Р4)"}
     return {"outcome": "порог Р4 не превышен"}
 
@@ -698,7 +772,7 @@ def k_send(s: S):
     with db.kot() as con:
         con.execute("INSERT INTO claim(network, month, status, amount, approved_by, sent_ts, text) VALUES (?,?,?,?,?,?,?)",
                     (s["net"], s["month"], "отправлена", s["data"]["total"], "head", now.strftime(db.TS), text))
-        con.execute("UPDATE deduction SET claim_status='заявлена', claimed_ts=? WHERE network=? AND month=?",
+        con.execute("UPDATE deduction SET claim_status='заявлена', claimed_ts=COALESCE(claimed_ts, ?) WHERE network=? AND month=?",
                     (now.strftime(db.TS), s["net"], s["month"]))
         con.execute("INSERT INTO calendar_event(network, month, kind, title, due) VALUES (?,?,?,?,?)",
                     (s["net"], s["month"], "ответ", f"Ответ сети {s['net']} на претензию (п. 3.2)", db.add_work_hours(now, 45).strftime(db.TS)))
@@ -770,7 +844,8 @@ def k_decide(s: S):
 @code("finalize")
 def k_finalize(s: S):
     net, month = s["net"], s["month"]
-    choices = s["decision"].get("choices", {})
+    choices = s["data"].get("choices", {})
+    who = s["data"].get("by") or "head"
     with db.kot() as con:
         for a in s["analysis"]:
             ch = choices.get(a["site"], a["recommendation"])
@@ -785,8 +860,10 @@ def k_finalize(s: S):
             else:
                 con.execute("UPDATE deduction SET outcome=? WHERE network=? AND month=? AND site=?", (outcome, net, month, a["site"]))
             con.execute("INSERT INTO decision(object, type, author_role, ts, comment, agent_run_id) VALUES (?,?,?,?,?,?)",
-                        (f"{net}:{a['site']}", f"Спор: {outcome}", "head", db.now().strftime(db.TS),
-                         (s["decision"].get("comments", {}) or {}).get(a["site"], a["reasoning"][:200]), s["run_id"]))
+                        (f"{net}:{a['site']}", f"Спор: {outcome}", who, db.now().strftime(db.TS),
+                         (s["data"].get("comments", {}) or {}).get(a["site"]) or a["reasoning"][:200], s["run_id"]))
+            # дело по площадке закрыто итогом спора — старые задачи по нему больше не нужны
+            con.execute("UPDATE task SET status='закрыта' WHERE thread_id=? AND status='открыта'", (f"site:{net}:{a['site']}",))
         con.execute("UPDATE deduction SET outcome='сеть приняла' WHERE network=? AND month=? AND outcome IS NULL", (net, month))
         total = db.one(con, "SELECT SUM(amount) a FROM deduction WHERE network=? AND month=?", net, month)["a"] or 0
         con.execute("UPDATE claim SET status='итог спора', amount=? WHERE network=? AND month=?", (total, net, month))
@@ -799,11 +876,105 @@ def k_finalize(s: S):
     return {"outcome": f"итог спора записан, сумма вычетов {rub(total)}; итоги станут разметкой для ML следующего месяца"}
 
 
+class AnswerDraft(BaseModel):
+    text: str = Field(description="Ответ сети на возражения, по-русски, по площадкам, с итоговой суммой")
+
+
+def _expected_total(s: S, choices: dict) -> float:
+    tot = 0.0
+    for x in s["data"]["deductions"]:
+        ch = choices.get(x["site"], "keep")
+        if ch == "concede" or (ch == "partial" and x["reason"].startswith("Площадка целиком")):
+            continue
+        tot += x["amount"]
+    return tot
+
+
+def _answer_stub(s: S) -> dict:
+    ch = s["data"]["choices"]
+    lines = []
+    for a in s["analysis"]:
+        c = ch.get(a["site"], a["recommendation"])
+        if c == "keep" and a.get("accepts"):
+            lines.append(f"— площадка {a['site']}: спасибо, вычет принят.")
+        elif c == "keep":
+            lines.append(f"— площадка {a['site']}: вычет оставляем. {a['reasoning'].split('. ')[0]}.")
+        elif c == "concede":
+            lines.append(f"— площадка {a['site']}: согласны с вами, вычет снимаем.")
+        else:
+            lines.append(f"— площадка {a['site']}: снимаем вычет площадки целиком, оставляем вычет по пометкам антифрода (п. 4.1).")
+    return {"text": f"Коллеги, ответ на возражения по претензии за {s['month']}:\n" + "\n".join(lines) +
+                    f"\nИтог вычетов после разбора: {rub(s['data']['expected'])}. Просим подтвердить до 25 числа."}
+
+
+def k_answer_draft(s: S):
+    """E1: черновик ответа сети по решениям человека."""
+    d = dict(s["data"])
+    if "choices" not in d:
+        d.update(choices=s["decision"].get("choices", {}), comments=s["decision"].get("comments", {}), by=s["decision"].get("by"))
+        d["expected"] = _expected_total(s, d["choices"])
+    s2 = {**s, "data": d}
+    obj, _ = call(s["run_id"], "draft_answer",
+                  "Напиши ответ рекламной сети на возражения по претензии. Только площадки и числа из данных этой сети. Итоговая сумма — ровно expected.",
+                  json.dumps({"analysis": s["analysis"], "choices": d["choices"], "expected": d["expected"]}, ensure_ascii=False, default=str),
+                  AnswerDraft, lambda: _answer_stub(s2), effort="high")
+    return {"data": d, "draft": {"text": obj.text}, "round": s.get("round", 0) + 1}
+
+
+@code("check_answer")
+def k_answer_check(s: S):
+    """E2 + E3: только данные этой сети; итоговая сумма совпадает с расчётом кода."""
+    text = s["draft"]["text"]
+    issues = []
+    bad = foreign_sites(text, s["net"])
+    if bad:
+        issues.append(f"в тексте площадки другой сети: {', '.join(bad)} — уберите их (Р1)")
+    if f"{s['data']['expected']:.0f}" not in re.sub(r"\D", "", text):
+        issues.append(f"нет итоговой суммы {rub(s['data']['expected'])}, посчитанной кодом")
+    return {"data": {**s["data"], "issues": issues}}
+
+
+def k_answer_route(s: S):
+    if not s["data"]["issues"]:
+        return "send" if s["data"].get("edited") else "approve"
+    return "redraft" if s.get("round", 1) < 2 and not s["data"].get("edited") else "approve"
+
+
+def k_answer_approve(s: S):
+    d = s["data"]
+    v = interrupt({"kind": "approve_answer", "role": "head", "title": f"Ответ сети {s['net']} на возражения",
+                   "draft": s["draft"]["text"], "issues": d["issues"], "blocked": bool(d["issues"]), "expected": d["expected"]})
+    return {"decision": v}
+
+
+def k_answer_after(s: S):
+    v = s["decision"]
+    if v["action"] == "reject":
+        return "skip"  # человек решил не отвечать: статусы причин всё равно фиксируем
+    if v["action"] == "edit" and v.get("text"):
+        return "recheck"
+    if v["action"] == "approve" and not s["data"]["issues"]:
+        return "send"
+    return "approve"  # отправка заблокирована, пока проверка не пройдёт
+
+
+def k_answer_take_edit(s: S):
+    return {"draft": {"text": s["decision"]["text"]}, "data": {**s["data"], "edited": True}}
+
+
+@code("send_answer")
+def k_answer_send(s: S):
+    ingest.post(f"network/{s['net']}/claims", {"title": f"Ответ на возражения за {s['month']}", "body": s["draft"]["text"]})
+    return {"outcome": "ответ на возражения отправлен сети"}
+
+
 def build_claim():
     g = StateGraph(S)
     for n, f in [("reconcile", k_reconcile), ("retrieve_contract", k_retrieve), ("draft_claim", k_draft), ("check_claim", k_check),
                  ("warn_client", k_warn), ("approve", k_approve), ("send_claim", k_send), ("wait", k_wait),
-                 ("parse_objections", k_parse), ("analyze", k_analyze), ("decide", k_decide), ("finalize", k_finalize)]:
+                 ("parse_objections", k_parse), ("analyze", k_analyze), ("decide", k_decide), ("finalize", k_finalize),
+                 ("draft_answer", k_answer_draft), ("check_answer", k_answer_check), ("approve_answer", k_answer_approve),
+                 ("take_edit", k_answer_take_edit), ("send_answer", k_answer_send)]:
         g.add_node(n, f)
     seq = ["reconcile", "retrieve_contract", "draft_claim", "check_claim", "warn_client", "approve"]
     g.add_edge(START, seq[0])
@@ -811,7 +982,10 @@ def build_claim():
         g.add_edge(a, b)
     g.add_conditional_edges("approve", lambda s: "send" if s["decision"]["action"] != "reject" else "stop", {"send": "send_claim", "stop": END})
     g.add_edge("send_claim", "wait"); g.add_edge("wait", "parse_objections"); g.add_edge("parse_objections", "analyze")
-    g.add_edge("analyze", "decide"); g.add_edge("decide", "finalize"); g.add_edge("finalize", END)
+    g.add_edge("analyze", "decide"); g.add_edge("decide", "draft_answer"); g.add_edge("draft_answer", "check_answer")
+    g.add_conditional_edges("check_answer", k_answer_route, {"send": "send_answer", "approve": "approve_answer", "redraft": "draft_answer"})
+    g.add_conditional_edges("approve_answer", k_answer_after, {"recheck": "take_edit", "send": "send_answer", "approve": "approve_answer", "skip": "finalize"})
+    g.add_edge("take_edit", "check_answer"); g.add_edge("send_answer", "finalize"); g.add_edge("finalize", END)
     return g
 
 
@@ -828,7 +1002,8 @@ def graphs():
     if not GRAPHS:
         _saver = SqliteSaver(sqlite3.connect(db.CHECKPOINT_DB, check_same_thread=False))
         GRAPHS.update({"morning": build_morning().compile(checkpointer=_saver), "site": build_site().compile(checkpointer=_saver),
-                       "claim": build_claim().compile(checkpointer=_saver), "clarify": build_clarify().compile(checkpointer=_saver)})
+                       "claim": build_claim().compile(checkpointer=_saver), "clarify": build_clarify().compile(checkpointer=_saver),
+                       "recon": build_recon().compile(checkpointer=_saver)})
     return GRAPHS
 
 
@@ -864,9 +1039,13 @@ def run(graph: str, thread: str, inp: Any, title: str = "") -> dict:
     return out
 
 
+def graph_of(thread: str) -> str:
+    return {"site": "site", "claim": "claim", "recon": "recon", "morning": "morning"}.get(thread.split(":")[0], "clarify")
+
+
 def waiting(thread: str) -> str | None:
     """Ждёт ли граф события сети (kind=wait…)."""
-    g = graphs()["site" if thread.startswith("site:") else "claim" if thread.startswith("claim:") else "clarify"]
+    g = graphs()[graph_of(thread)]
     st = g.get_state({"configurable": {"thread_id": thread}})
     for t in st.tasks:
         for i in t.interrupts:
@@ -875,7 +1054,7 @@ def waiting(thread: str) -> str | None:
 
 
 def resume(thread: str, value: dict):
-    graph = "site" if thread.startswith("site:") else "claim" if thread.startswith("claim:") else "clarify"
+    graph = graph_of(thread)
     st = graphs()[graph].get_state({"configurable": {"thread_id": thread}})
     rid = st.values.get("run_id", "-")
     who = "событие сети / таймер" if "event" in value else "решение человека (interrupt)"
@@ -893,8 +1072,17 @@ def start_site_case(sig: dict) -> bool:
     return True
 
 
+def start_recon(net: str, week: str, month: str = "2026-11") -> bool:
+    thread = f"recon:{net}:{week[-10:]}"
+    if graphs()["recon"].get_state({"configurable": {"thread_id": thread}}).values:
+        return False
+    rid = new_run("recon", f"Сверка {net} {week}")
+    out = run("recon", thread, {"run_id": rid, "net": net, "month": month, "day": week})
+    return bool(out.get("__interrupt__"))
+
+
 def run_morning() -> dict:
-    rid = new_run("morning", f"Утро {db.now():%d.%m}")
+    rid = new_run("morning", f"Сводка {db.now():%d.%m}")
     return run("morning", f"morning:{db.now():%Y-%m-%d}", {"run_id": rid})
 
 
@@ -1026,7 +1214,7 @@ def ask(obj: str, question: str) -> dict:
             parts.append("Похожие решения: " + ("; ".join(f"{x['ref']} — {x['text']}" for x in results["similar"][:2]) if results["similar"] else "пока нет."))
         if "deductions" in results:
             tot = sum(x["amount"] for x in results["deductions"])
-            parts.append(f"Вычеты: {len(results['deductions'])} строк на {rub(tot)}.")
+            parts.append(f"Вычеты: строк — {len(results["deductions"])}, на сумму {rub(tot)}.")
         if "journal" in results:
             parts.append("Журнал: " + ("; ".join(f"{x['site']} отключена {x['confirmed_ts']} (сообщение №{x['msg_no']})" for x in results["journal"]) or "подтверждений нет."))
         return {"answer": " ".join(parts) or "Не нашёл данных для ответа. Уточните площадку или пункт договора.", "used_tools": tools}

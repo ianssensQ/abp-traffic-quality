@@ -31,7 +31,7 @@ LABELS = {
     "click_injection": ("Время от клика до установки меньше 10 секунд у {v:.0%} установок", "strong"),
     "click_spam": ("Конверсия клик→установка {v:.2%} при ровном CTIT 2–24 ч", "strong"),
     "bots": ("Возврат на следующий день {v:.0%} — так ведут себя боты", "strong"),
-    "offgeo": ("Вне гео доставки {v:.0%} установок", "strong"),
+    "offgeo": ("Вне гео доставки {v:.0%} трафика", "strong"),
     "fake_orders": ("{v:.0%} заказов нет в CRM или сумма не совпадает", "strong"),
     "high_cr": ("Высокая конверсия клик→установка {v:.1%}", "weak"),
     "antifraud_flags": ("Пометки антифрода у {v:.0%} установок", "weak"),
@@ -132,6 +132,9 @@ def plan_fact(con, day: str) -> dict:
     return {"day": day, "items": out}
 
 
+EXTRA = " · дополнение"
+
+
 def recompute_deductions(con, month: str = "2026-11") -> int:
     """FT-13. Предварительный расчёт вычетов месяца по правилам договора (п. 4.1, 4.2)."""
     end = min(db.now().date() - timedelta(days=1), date.fromisoformat(month + "-01").replace(day=28) + timedelta(days=4))
@@ -140,12 +143,30 @@ def recompute_deductions(con, month: str = "2026-11") -> int:
     keep = {(r["network"], r["site"], r["reason"]): r for r in db.rows(con, "SELECT * FROM deduction WHERE month=?", month)}
     new = {}
 
+    cols = ("network", "month", "site", "reason", "qty", "amount", "basis", "claim_status", "claimed_ts", "outcome")
+
     def put(net, site, reason, qty, basis):
+        """Заявленная сети строка заморожена. Прирост после заявления — отдельная строка «дополнение» для следующей сверки."""
+        base = keep.get((net, site, reason))
+        extra_reason = reason + EXTRA
+        extra = keep.get((net, site, extra_reason))
+        if base and (base["outcome"] or base["claim_status"] == "заявлена"):
+            frozen = dict(base)
+            if extra and extra["claim_status"] == "заявлена" and not base["outcome"]:
+                frozen["qty"] += extra["qty"]; frozen["amount"] += extra["amount"]  # дополнение тоже заявлено — сливаем
+                extra = None
+            new[(net, site, reason)] = tuple(frozen[c] for c in cols)
+            if frozen["outcome"]:
+                return
+            more = int(qty) - frozen["qty"]
+            if more > 0:
+                new[(net, site, extra_reason)] = (net, month, site, extra_reason, more, more * RATE[net], basis,
+                                                  "не заявлена", None, None)
+            return
         if qty <= 0:
             return
-        old = keep.get((net, site, reason), {})
         new[(net, site, reason)] = (net, month, site, reason, int(qty), qty * RATE[net], basis,
-                                    old.get("claim_status") or "не заявлена", old.get("claimed_ts"), old.get("outcome"))
+                                    (base or {}).get("claim_status") or "не заявлена", (base or {}).get("claimed_ts"), (base or {}).get("outcome"))
 
     for r in db.rows(con, "SELECT network, site, SUM(flagged) f FROM site_day WHERE date BETWEEN ? AND ? AND network='A' GROUP BY network, site", m0, end):
         put("A", r["site"], "Пометки антифрода", r["f"], "п. 4.1; отчёт антифрода трекера")
@@ -166,6 +187,9 @@ def recompute_deductions(con, month: str = "2026-11") -> int:
         put("B", r["site"], "Заказ нет в CRM или сумма не совпадает", r["bad"], "п. 4.1; файлы CRM клиента")
     for r in db.rows(con, "SELECT site, SUM(1-geo_ok) n FROM orders WHERE network='B' AND date BETWEEN ? AND ? GROUP BY site", m0, end):
         put("B", r["site"], "Заказ вне гео доставки", r["n"], "п. 4.1; гео из трекера")
+    for key, old in keep.items():  # итог спора и заявленные строки, которые правило больше не даёт, тоже не теряем
+        if key not in new and (old["outcome"] or (old["claim_status"] == "заявлена" and not key[2].endswith(EXTRA))):
+            new[key] = tuple(old[c] for c in cols)
     con.execute("DELETE FROM deduction WHERE month=?", (month,))
     con.executemany("INSERT INTO deduction(network, month, site, reason, qty, amount, basis, claim_status, claimed_ts, outcome) "
                     "VALUES (?,?,?,?,?,?,?,?,?,?)", list(new.values()))
