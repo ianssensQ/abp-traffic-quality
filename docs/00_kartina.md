@@ -40,7 +40,7 @@
 
 ## Как это выглядит
 
-- Видео прохода (около 4 минут): [prototype/video/kot_demo.mp4](../prototype/video/kot_demo.mp4).
+- Видео прохода (2:41): [prototype/video/kot_demo.mp4](../prototype/video/kot_demo.mp4).
 - Процесс до и после КОТ: [dz1/09_obraz_processa.md](dz1/09_obraz_processa.md).
 - Техническое задание на прототип: [spec/10_tz_prototip.md](spec/10_tz_prototip.md).
 
