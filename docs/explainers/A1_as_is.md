@@ -17,6 +17,7 @@
 ## Малая схема
 
 ```mermaid
+%%{init: {"flowchart": {"htmlLabels": false, "wrappingWidth": 400}}}%%
 flowchart TD
     A["01 Баер смотрит данные за вчера<br/>трекер, антифрод, кабинеты"] --> B{"02–03 Площадка<br/>плохая?"}
     B -->|нет| A

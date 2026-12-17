@@ -64,6 +64,7 @@ cd prototype
 ## Как устроен агент
 
 ```mermaid
+%%{init: {"flowchart": {"htmlLabels": false, "wrappingWidth": 400}}}%%
 flowchart LR
   subgraph morning[Сводка · каждое рабочее утро]
     c[collect · код] --> d[detect · код: правила + ML] --> wr[weekly_reconciliation · пн]

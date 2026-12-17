@@ -29,6 +29,7 @@
 ## Как будет с КОТ
 
 ```mermaid
+%%{init: {"flowchart": {"htmlLabels": false, "wrappingWidth": 400}}}%%
 flowchart LR
     S["Трекер, антифрод,<br/>кабинеты, CRM"] --> K["КОТ сводит данные"]
     K --> P["План-факт<br/>и прогноз"]

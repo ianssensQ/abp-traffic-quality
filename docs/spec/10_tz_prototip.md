@@ -240,6 +240,7 @@
 ### 5.1 Компоненты
 
 ```mermaid
+%%{init: {"flowchart": {"htmlLabels": false, "wrappingWidth": 400}}}%%
 flowchart LR
     subgraph EXT["Искусственный внешний мир"]
         GEN["Генератор данных<br/>FT-01"]
@@ -436,6 +437,7 @@ LLM вызывается напрямую через Anthropic SDK внутри 
 ### 8.2 Дневной граф (FT-03 — FT-07)
 
 ```mermaid
+%%{init: {"flowchart": {"htmlLabels": false, "wrappingWidth": 400}}}%%
 flowchart TD
     A["Сбор данных за вчера"] --> B["Правила и чёрный список"]
     B --> C["ML: риск и объяснение"]
@@ -454,6 +456,7 @@ flowchart TD
 ### 8.3 Граф разбора ответа сети (FT-10, группа A)
 
 ```mermaid
+%%{init: {"flowchart": {"htmlLabels": false, "wrappingWidth": 400}}}%%
 flowchart TD
     A1["Приём ответа"] --> A2["Извлечь site_id, время, цифры"]
     A2 --> A3["Найти открытый запрос"]
@@ -471,6 +474,7 @@ flowchart TD
 ### 8.4 Граф спора и возражений на сверку (FT-12, FT-16, группы D и E)
 
 ```mermaid
+%%{init: {"flowchart": {"htmlLabels": false, "wrappingWidth": 400}}}%%
 flowchart TD
     D0["Приём ответа сети,<br/>вид сверки"] -->|полное согласие| D8["Передать согласие баеру"]
     D0 -->|возражения| D1["LLM: разбить на возражения"]
