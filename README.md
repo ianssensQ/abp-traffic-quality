@@ -53,6 +53,7 @@
 | [prototype/VIDEO.md](prototype/VIDEO.md) | сценарий видео по шагам |
 | [prototype/PLAN_FACT.md](prototype/PLAN_FACT.md) | план-факт: что из ТЗ сделано и что упрощено |
 | [12_put_v_prod.md](docs/spec/12_put_v_prod.md) | путь в продукт: вопросы к команде дашборда, черновик архитектуры, этапы |
+| [13_intervyu_vyvody.md](docs/spec/13_intervyu_vyvody.md) | выводы из интервью с клиентами и агентством (обезличенно) |
 
 ## Источники и что не публикуется
 
