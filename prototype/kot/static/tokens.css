@@ -78,3 +78,12 @@ details.sec[open]>summary{margin-bottom:var(--space-3)}
 details.step>summary{cursor:pointer;list-style:none} details.step>summary::-webkit-details-marker{display:none}
 details.step[open]{background:var(--surface)} details.step[open]>summary{margin-bottom:var(--space-2)}
 .todo li .btn{flex:none}
+.side{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--text-muted);border:1px solid var(--border);border-radius:999px;padding:2px 8px;margin-right:var(--space-2)}
+.side.client{color:var(--primary);border-color:var(--primary)}
+.more-menu{position:relative;display:inline-block}
+.more-menu>summary{cursor:pointer;list-style:none;padding:6px 10px;border-radius:6px;color:var(--text-muted)}
+.more-menu>summary::-webkit-details-marker{display:none}
+.more-menu>summary::after{content:" ▾"}
+.more-menu>div{position:absolute;top:100%;left:0;z-index:10;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);box-shadow:var(--shadow-1);padding:var(--space-2);min-width:220px;display:flex;flex-direction:column}
+.more-menu>div a{padding:6px 10px;border-radius:6px}
+.nav{align-items:center}

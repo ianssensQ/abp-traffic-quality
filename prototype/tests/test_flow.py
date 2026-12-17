@@ -287,3 +287,18 @@ def test_rag_memory_is_per_network(month):
 def test_reset_twice_works():
     sim.reset(); agent.graphs(); sim.reset()
     assert q("SELECT value FROM settings WHERE key='sim_now'")
+
+
+def test_client_sees_only_own_report(month):
+    """Клиент видит один экран: план-факт, фрод, сумму вычетов. Внутренние экраны агентства ему не показываются."""
+    from fastapi.testclient import TestClient
+    from kot.web import app
+    c = TestClient(app)
+    c.cookies.set("role", "client")
+    r = c.get("/", follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/client"
+    html = c.get("/client").text
+    assert "Качество трафика" in html and "Не платим сетям за фрод" in html
+    assert 'href="/tasks"' not in html and 'href="/trace"' not in html
+    c.cookies.set("role", "buyer")
+    assert 'href="/tasks"' in c.get("/").text

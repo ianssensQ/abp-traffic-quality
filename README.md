@@ -4,6 +4,7 @@
 
 ## С чего начать
 
+0. [Общая картина](docs/00_kartina.md): для кого КОТ, какую проблему закрываем, что сделано.
 1. [Итог на 2 страницы](docs/dz1/09_obraz_processa.md): как сейчас, как будет, что не подтверждено.
 2. [Пояснения к схемам](docs/explainers/README.md) простыми словами.
 3. [ТЗ на прототип](docs/spec/10_tz_prototip.md): что строим во второй части.
@@ -51,6 +52,7 @@
 | [prototype/](prototype/README.md) | код прототипа: LangGraph-агент, mock-API, ML, RAG, интерфейс; запуск и тесты |
 | [prototype/VIDEO.md](prototype/VIDEO.md) | сценарий видео по шагам |
 | [prototype/PLAN_FACT.md](prototype/PLAN_FACT.md) | план-факт: что из ТЗ сделано и что упрощено |
+| [12_put_v_prod.md](docs/spec/12_put_v_prod.md) | путь в продукт: вопросы к команде дашборда, черновик архитектуры, этапы |
 
 ## Источники и что не публикуется
 

@@ -34,7 +34,7 @@ tpl.env.filters["rub"] = agent.rub
 tpl.env.filters["pct"] = agent.pct
 tpl.env.filters["num"] = lambda x: f"{x:,.0f}".replace(",", " ") if isinstance(x, (int, float)) else x
 tpl.env.filters["fromjson"] = lambda s: json.loads(s) if s else {}
-ROLES = agent.ROLE
+ROLES = {**agent.ROLE, "client": "Клиент"}  # клиент только смотрит свой отчёт, задач у него нет
 LOCK = threading.RLock()  # одно изменение состояния за раз: двойной клик не запускает граф дважды
 
 
@@ -73,6 +73,10 @@ async def on_error(request: Request, exc: Exception):
 
 @app.get("/role/{role}")
 def set_role(role: str, back: str = "/"):
+    if role == "client":
+        back = "/client"  # у клиента один экран
+    elif back == "/client" or not back.startswith("/"):
+        back = "/"
     r = RedirectResponse(back, status_code=303)
     r.set_cookie("role", role if role in ROLES else "buyer")
     return r
@@ -81,6 +85,8 @@ def set_role(role: str, back: str = "/"):
 # ---------------- S-01 Сводка ----------------
 @app.get("/", response_class=HTMLResponse)
 def morning(request: Request):
+    if request.cookies.get("role") == "client":
+        return RedirectResponse("/client", status_code=303)
     ensure_world()
     with db.kot() as con:
         b = db.one(con, "SELECT * FROM brief ORDER BY date DESC LIMIT 1")
@@ -283,6 +289,30 @@ def month(request: Request):
     for d in ded:
         tot[d["network"]] = tot.get(d["network"], 0) + d["amount"]
     return tpl.TemplateResponse(request, "month.html", ctx(request, ded=ded, inv=inv, claims=claims, cal=cal, tot=tot, crm=crm, recon=recon))
+
+
+# ---------------- Отчёт клиента ----------------
+@app.get("/client", response_class=HTMLResponse)
+def client(request: Request):
+    """Экран клиента (рекламодателя): план-факт, качество трафика, сколько не платим за фрод, что нужно от клиента."""
+    with db.kot() as con:
+        day = db.one(con, "SELECT MAX(date) d FROM site_day")["d"]
+        pf = rules.plan_fact(con, day) if day else None
+        month = day[:7] if day else ""
+        n_sig = db.one(con, "SELECT COUNT(DISTINCT network||site) n FROM signal WHERE date LIKE ?", month + "%")["n"]
+        facts = db.rows(con, "SELECT * FROM fact_journal ORDER BY confirmed_ts")
+        ded = db.rows(con, """SELECT network, SUM(amount) amount, SUM(qty) qty,
+            SUM(CASE WHEN claim_status='заявлена' THEN amount ELSE 0 END) claimed FROM deduction WHERE month=? GROUP BY network""", month)
+        claims = {r["network"]: r for r in db.rows(con, "SELECT * FROM claim WHERE month=?", month)}
+        crm = db.one(con, "SELECT * FROM crm_file ORDER BY received DESC LIMIT 1")
+        prev = db.one(con, "SELECT MAX(month) m FROM deduction WHERE month<?", month)["m"]
+        prev_ded = db.rows(con, "SELECT network, SUM(amount) amount FROM deduction WHERE month=? GROUP BY network", prev) if prev else []
+        prev_claims = {r["network"]: r for r in db.rows(con, "SELECT * FROM claim WHERE month=?", prev)} if prev else {}
+    since = (db.now() - timedelta(days=7)).strftime(db.TS)
+    crm_ok = bool(crm and crm["status"] == "принят" and crm["received"] >= since)
+    return tpl.TemplateResponse(request, "client.html", ctx(request, pf=pf, day=day, month=month, n_sig=n_sig, facts=facts,
+                                ded=ded, claims=claims, crm=crm, crm_ok=crm_ok,
+                                prev=prev, prev_ded=prev_ded, prev_claims=prev_claims))
 
 
 @app.get("/plan", response_class=HTMLResponse)
