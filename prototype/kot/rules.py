@@ -304,4 +304,8 @@ def recompute_deductions(con, month: str = "2026-11") -> int:
     con.execute("DELETE FROM deduction WHERE month=?", (month,))
     con.executemany("INSERT INTO deduction(network, month, site, reason, qty, amount, basis, claim_status, claimed_ts, outcome) "
                     "VALUES (?,?,?,?,?,?,?,?,?,?)", list(new.values()))
+    for key, old in keep.items():  # исходная сумма до уступки в споре — для метрики «принято сетью»
+        if old.get("amount_claimed") is not None and key in new:
+            con.execute("UPDATE deduction SET amount_claimed=? WHERE network=? AND month=? AND site=? AND reason=?",
+                        (old["amount_claimed"], key[0], month, key[1], key[2]))
     return len(new)

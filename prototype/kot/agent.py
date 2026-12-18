@@ -944,9 +944,9 @@ def k_finalize(s: S):
             if a.get("accepts") and ch == "keep":
                 outcome = "сеть приняла"
             if ch == "concede":
-                con.execute("UPDATE deduction SET outcome='уступили', amount=0 WHERE network=? AND month=? AND site=?", (net, month, a["site"]))
+                con.execute("UPDATE deduction SET outcome='уступили', amount_claimed=COALESCE(amount_claimed, amount), amount=0 WHERE network=? AND month=? AND site=?", (net, month, a["site"]))
             elif ch == "partial":
-                con.execute("UPDATE deduction SET outcome='уступили', amount=0 WHERE network=? AND month=? AND site=? AND reason LIKE 'Площадка целиком%'", (net, month, a["site"]))
+                con.execute("UPDATE deduction SET outcome='уступили', amount_claimed=COALESCE(amount_claimed, amount), amount=0 WHERE network=? AND month=? AND site=? AND reason LIKE 'Площадка целиком%'", (net, month, a["site"]))
                 con.execute("UPDATE deduction SET outcome='настаиваем' WHERE network=? AND month=? AND site=? AND reason NOT LIKE 'Площадка целиком%'", (net, month, a["site"]))
             else:
                 con.execute("UPDATE deduction SET outcome=? WHERE network=? AND month=? AND site=?", (outcome, net, month, a["site"]))

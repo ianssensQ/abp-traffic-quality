@@ -30,9 +30,24 @@ def connect(path: Path) -> sqlite3.Connection:
     return con
 
 
+_MIGRATED = set()
+
+
+def _migrate(con):
+    """База версии до v1.5: добавить новые столбцы, не теряя данных."""
+    if str(KOT_DB) in _MIGRATED:
+        return
+    for table, col in (("deduction", "amount_claimed REAL"), ("agent_step", "ts TEXT")):
+        cols = {r[1] for r in con.execute(f"PRAGMA table_info({table})")}
+        if cols and col.split()[0] not in cols:
+            con.execute(f"ALTER TABLE {table} ADD COLUMN {col}")
+    _MIGRATED.add(str(KOT_DB))
+
+
 @contextmanager
 def kot():
     con = connect(KOT_DB)
+    _migrate(con)
     try:
         yield con
         con.commit()
@@ -146,7 +161,7 @@ CREATE TABLE IF NOT EXISTS net_message(id INTEGER PRIMARY KEY, network TEXT, msg
 CREATE TABLE IF NOT EXISTS fact_journal(id INTEGER PRIMARY KEY, network TEXT, site TEXT, fact_type TEXT,
     confirmed_ts TEXT, msg_no INT, quote TEXT, author TEXT, agent_run_id TEXT);
 CREATE TABLE IF NOT EXISTS deduction(id INTEGER PRIMARY KEY, network TEXT, month TEXT, site TEXT, reason TEXT,
-    qty INT, amount REAL, basis TEXT, claim_status TEXT, claimed_ts TEXT, outcome TEXT,
+    qty INT, amount REAL, basis TEXT, claim_status TEXT, claimed_ts TEXT, outcome TEXT, amount_claimed REAL,
     UNIQUE(network, month, site, reason));
 CREATE TABLE IF NOT EXISTS reconciliation(id INTEGER PRIMARY KEY, network TEXT, week TEXT, sent_ts TEXT, rows INT, body TEXT);
 CREATE TABLE IF NOT EXISTS invoice(network TEXT, month TEXT, received TEXT, qty INT, amount REAL, PRIMARY KEY(network, month));
@@ -162,7 +177,7 @@ CREATE TABLE IF NOT EXISTS task(id INTEGER PRIMARY KEY, thread_id TEXT, graph TE
 CREATE TABLE IF NOT EXISTS brief(date TEXT PRIMARY KEY, run_id TEXT, body TEXT);
 CREATE TABLE IF NOT EXISTS agent_run(id TEXT PRIMARY KEY, graph TEXT, started TEXT, mode TEXT, status TEXT, title TEXT);
 CREATE TABLE IF NOT EXISTS agent_step(id INTEGER PRIMARY KEY, run_id TEXT, node TEXT, kind TEXT, input TEXT,
-    output TEXT, ms INT, note TEXT);
+    output TEXT, ms INT, note TEXT, ts TEXT);
 CREATE TABLE IF NOT EXISTS chat_turn(id INTEGER PRIMARY KEY, thread TEXT, role TEXT, text TEXT, ts TEXT, run_id TEXT);
 CREATE TABLE IF NOT EXISTS partner_cfg(network TEXT PRIMARY KEY, click_window_d INT, view_window_d INT,
     reengage_window_d INT, vta_share REAL, ts TEXT);

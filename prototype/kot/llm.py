@@ -88,7 +88,7 @@ def call(run_id: str, node: str, system: str, user: str, schema: Type[BaseModel]
 
 
 def trace(run_id: str, node: str, kind: str, inp, out, ms: int = 0, note: str = ""):
+    row = (run_id, node, kind, json.dumps(inp, ensure_ascii=False, default=str),
+           json.dumps(out, ensure_ascii=False, default=str), ms, note, db.now().strftime(db.TS))
     with db.kot() as con:
-        con.execute("INSERT INTO agent_step(run_id, node, kind, input, output, ms, note) VALUES (?,?,?,?,?,?,?)",
-                    (run_id, node, kind, json.dumps(inp, ensure_ascii=False, default=str),
-                     json.dumps(out, ensure_ascii=False, default=str), ms, note))
+        con.execute("INSERT INTO agent_step(run_id, node, kind, input, output, ms, note, ts) VALUES (?,?,?,?,?,?,?,?)", row)
