@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block title %}Отчёт клиента{% endblock %}
+{% block body %}
+{% set M = {'01':'январь','02':'февраль','03':'март','04':'апрель','05':'май','06':'июнь','07':'июль','08':'август','09':'сентябрь','10':'октябрь','11':'ноябрь','12':'декабрь'} %}
+{% set total = ded|sum(attribute='amount') %}
+{% set CS = {'отправлена':'претензия отправлена, ждём ответ сети','итог спора':'согласовано с сетью'} %}
+<div class="narrow">
+<h1>Ваша реклама · {{ M.get(month[5:7], '') }} {{ month[:4] }}</h1>
+<p class="sub">Экран клиента. Данные на {{ day[8:10] ~ '.' ~ day[5:7] if day else '—' }}. Вопросы — вашему аккаунт-менеджеру.</p>
+
+{% if pf %}<div class="kpis">{% for p in pf['items'] %}<div class="card kpi" title="план с начала месяца {{ p.plan_mtd|num }} · прогноз {{ p.forecast|num }} из {{ p.plan_month|num }}">
+  <div class="l">{{ p.title }}</div>
+  <div class="v">{{ p.mtd|num }}</div>
+  <span class="badge {{ 'b-fraud' if p.lag else 'b-ok' }}">{{ 'отстаём от плана' if p.lag else 'в плане' }} {{ ('%+.1f'|format(p.dev*100))|replace('.',',') }}%</span></div>{% endfor %}</div>{% endif %}
+
+<div class="card"><h2>Качество трафика</h2>
+ <div class="kpis">
+  <div class="kpi"><div class="l">Проверили подозрительных площадок</div><div class="v">{{ n_sig }}</div></div>
+  <div class="kpi"><div class="l">Отключили площадок</div><div class="v">{{ facts|length }}</div></div>
+  <div class="kpi"><div class="l">Не платим сетям за фрод</div><div class="v">{{ total|rub }}</div></div>
+ </div>
+ <p class="sub">Сумма предварительная. Окончательная — после согласования с сетью в начале следующего месяца. За фрод вы не платите.</p>
+ {% if ded %}<table class="small"><tr><th>Сеть</th><th class="n">Вычет</th><th>Статус</th></tr>{% for d in ded %}{% set c = claims.get(d.network) %}
+ <tr><td>{{ d.network }}</td><td class="n">{{ d.amount|rub }}</td><td>{% if c %}{{ CS.get(c.status, c.status) }}{% elif d.claimed %}сообщили сети{% else %}копим доказательства{% endif %}</td></tr>{% endfor %}</table>{% endif %}
+</div>
+
+{% if prev_ded %}<div class="card"><h2>Итог за {{ M.get(prev[5:7], '') }}</h2>
+ <p>Не заплатили сетям за фрод: <b>{{ prev_ded|sum(attribute='amount')|rub }}</b>.</p>
+ <ul class="list small">{% for d in prev_ded %}{% set c = prev_claims.get(d.network) %}<li>Сеть {{ d.network }}: {{ d.amount|rub }} — {% if c %}{{ CS.get(c.status, c.status) }}{% else %}претензию готовим{% endif %}</li>{% endfor %}</ul>
+</div>{% endif %}
+
+<div class="card"><h2>Что нужно от вас</h2>
+ {% if crm_ok %}<p>Ничего. Файл CRM за прошлую неделю получен ({{ crm.received[:10] }}).</p>
+ {% else %}<p><b>Пришлите файл CRM за прошлую неделю до среды.</b> По нему мы находим поддельные заказы.{% if crm and crm.status != 'принят' %} Последний файл не принят: {{ crm.reason }}.{% endif %}</p>{% endif %}
+</div>
+
+{% if facts %}<details class="sec"><summary><h2>Отключённые площадки</h2><span class="sub">{{ facts|length }}</span></summary>
+ <ul class="list small">{% for f in facts %}<li>Сеть {{ f.network }}, площадка {{ f.site }} — отключена {{ f.confirmed_ts[:10] }}</li>{% endfor %}</ul></details>{% endif %}
+</div>
+{% endblock %}

@@ -1,0 +1,41 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>КОТ · {% block title %}{% endblock %}</title><link rel="stylesheet" href="/static/tokens.css"><meta name="htmx-config" content='{"responseHandling":[{"code":"204","swap":false},{"code":"[23]..","swap":true},{"code":"[45]..","swap":true,"error":false}]}'>
+<script src="/static/htmx.min.js"></script></head>
+<body>
+{% set path = request.url.path %}
+<header class="top">
+  <a class="logo" href="/" title="Прототип. Данные искусственные">КОТ</a>
+  {% set agency = role != 'client' %}
+  <nav class="nav" aria-label="Разделы">
+  {% if agency %}
+    <span class="side" title="Интерфейс агентства">Агентство</span>
+    <a href="/" class="{{ 'on' if path=='/' or path=='/plan' }}">Сводка</a>
+    <a href="/tasks" class="{{ 'on' if path.startswith('/task') }}">Задачи{% if n_tasks %} <span class="badge b-agent">{{ n_tasks }}</span>{% endif %}</a>
+    {% if role=='buyer' %}<a href="/sites" class="{{ 'on' if path.startswith('/sites') or path.startswith('/signal') }}">Площадки</a>{% endif %}
+    {% if role=='head' %}<a href="/month" class="{{ 'on' if path=='/month' }}">Закрытие месяца</a>{% endif %}
+    {% if role=='am' %}<a href="/client" class="{{ 'on' if path=='/client' }}">Отчёт клиента</a>{% endif %}
+    <details class="more-menu"><summary>Ещё</summary><div>
+      {% if role!='buyer' %}<a href="/sites">Площадки</a>{% endif %}
+      {% if role!='head' %}<a href="/month">Закрытие месяца</a>{% endif %}
+      {% if role!='am' %}<a href="/client">Отчёт клиента</a>{% endif %}
+      <a href="/journal">Журнал доказательств</a>
+      <a href="/trace">Как думал агент</a>
+    </div></details>
+  {% else %}
+    <span class="side client" title="Интерфейс клиента">Клиент</span>
+    <a href="/client" class="on">Ваша реклама</a>
+  {% endif %}
+  </nav>
+  <div class="spacer"></div>
+  <span class="clock small" title="Время прототипа">{{ now.strftime('%d.%m.%Y %H:%M') }}, {{ ['пн','вт','ср','чт','пт','сб','вс'][now.weekday()] }}</span>
+  <label class="small muted" for="role">Кто смотрит</label>
+  <select id="role" class="role-select" onchange="location='/role/'+this.value+'?back={{ path }}'">
+    <optgroup label="Агентство">{% for k,v in roles.items() if k!='client' %}<option value="{{ k }}" {{ 'selected' if role==k }}>{{ v }}</option>{% endfor %}</optgroup>
+    <optgroup label="Клиент"><option value="client" {{ 'selected' if role=='client' }}>Клиент (рекламодатель)</option></optgroup>
+  </select>
+  <a href="/demo" class="btn small {{ 'on' if path=='/demo' }}" title="Время, сбои, сброс. LLM: {{ 'Claude' if llm_mode=='claude' else 'заглушка' }}">Демо</a>
+</header>
+<main>
+{% if faults %}<div class="toast toast-warn" role="status">Включён сбой: {{ faults|join(', ') }}. Выключить — в <a href="/demo">Демо</a>.</div>{% endif %}
+{% block body %}{% endblock %}
+</main></body></html>

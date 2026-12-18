@@ -1,0 +1,18 @@
+{% extends "base.html" %}{% from "_macros.html" import status %}
+{% block title %}Задачи{% endblock %}
+{% block body %}
+<div class="narrow">
+{% if request.query_params.get('done') %}<div class="toast toast-ok" role="status">Решение принято. Агент продолжил работу.</div>{% endif %}
+{% if request.query_params.get('msg')=='already' %}<div class="toast toast-warn" role="status">Эта задача уже решена. Повторная отправка ничего не изменила.</div>{% endif %}
+<h1>Задачи <span class="sub">· {{ roles[role] if not all else 'все роли' }} · {{ tasks|length }}</span></h1>
+<div class="card todo">
+{% if tasks %}<ul>{% for t in tasks %}<li><span>{{ t.title }}<br><span class="sub">{% if all %}{{ roles[t.role] }} · {% endif %}создана {{ t.created[:10] }}</span></span><a class="btn" href="{{ t.link }}">Открыть</a></li>{% endfor %}</ul>
+{% else %}<div class="empty">Задач для вашей роли нет. Агент работает сам.</div>{% endif %}
+</div>
+<p class="small">{% if not all %}<a href="/tasks?all=1">Показать задачи всех ролей</a>{% else %}<a href="/tasks">Только мои задачи</a>{% endif %}</p>
+<details class="sec"><summary><h2>Уведомления</h2><span class="sub">{{ notes|length }}</span></summary>
+{% if notes %}<ul class="list small">{% for n in notes %}<li>{{ n.ts }} · {{ n.text }} {% if n.link %}<a href="{{ n.link }}">→</a>{% endif %}</li>{% endfor %}</ul>{% else %}<div class="empty">Нет.</div>{% endif %}</details>
+<details class="sec"><summary><h2>Решённые недавно</h2><span class="sub">{{ done|length }}</span></summary>
+<ul class="list small">{% for t in done %}<li>{{ t.title }} · {{ roles[t.role] }}</li>{% endfor %}</ul></details>
+</div>
+{% endblock %}

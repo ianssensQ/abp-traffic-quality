@@ -1,6 +1,6 @@
 # Приложение А3. Граф навыков ИИ-агента простыми словами
 
-Пояснение к схеме [08_skill_graph.mmd](../08_skill_graph.mmd). Картинка схемы — в [out/](../out/).
+Пояснение к схеме [08_skill_graph.mmd](../diagrams/08_skill_graph.mmd). Картинка схемы — в [submission/](../../submission/).
 
 ## Коротко
 
@@ -24,6 +24,7 @@
 ## Малая схема связей
 
 ```mermaid
+%%{init: {"flowchart": {"htmlLabels": false, "wrappingWidth": 400}}}%%
 flowchart LR
     G["G. ML: риск площадки"] --> H["H. Утренняя сводка"]
     H --> U(("Баер"))
@@ -45,6 +46,7 @@ flowchart LR
 ## Как устроена одна группа: пример A «Разбор ответа сети»
 
 ```mermaid
+%%{init: {"flowchart": {"htmlLabels": false, "wrappingWidth": 400}}}%%
 flowchart TD
     A1["Приём ответа сети"] --> A2["Извлечь site_id,<br/>время, цифры"]
     A2 --> A3["Найти открытый запрос<br/>по площадке"]

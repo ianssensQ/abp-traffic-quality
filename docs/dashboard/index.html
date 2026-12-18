@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>КОТ · метрики процесса (ДЗ3)</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@stlite/browser@1.14.0/build/stlite.css" />
+  <style>#loading{font:16px system-ui,sans-serif;color:#444;margin:40px auto;max-width:720px}</style>
+</head>
+<body>
+  <div id="loading">Дашборд загружается в браузере (Streamlit через WebAssembly). Первый запуск — 20–60 секунд.</div>
+  <div id="root"></div>
+  <script type="module">
+    import { mount } from "https://cdn.jsdelivr.net/npm/@stlite/browser@1.14.0/build/stlite.js";
+    // Код и данные берутся из ветки prototype-tz: тот же dashboard/app.py, что и для Streamlit Cloud.
+    const RAW = "https://raw.githubusercontent.com/ianssensQ/abp-traffic-quality/prototype-tz/dashboard/";
+    document.getElementById("loading").remove();
+    mount(
+      {
+        requirements: ["pandas", "plotly", "jinja2"],
+        entrypoint: "app.py",
+        streamlitConfig: { "theme.base": "light", "theme.primaryColor": "#257de0", "client.toolbarMode": "viewer" },
+        files: {
+        "app.py": { url: RAW + "app.py" },
+        "metrics.py": { url: RAW + "metrics.py" },
+        "data/agent_run.csv": { url: RAW + "data/agent_run.csv" },
+        "data/agent_step.csv": { url: RAW + "data/agent_step.csv" },
+        "data/alert.csv": { url: RAW + "data/alert.csv" },
+        "data/claim.csv": { url: RAW + "data/claim.csv" },
+        "data/decision.csv": { url: RAW + "data/decision.csv" },
+        "data/deduction.csv": { url: RAW + "data/deduction.csv" },
+        "data/event_note.csv": { url: RAW + "data/event_note.csv" },
+        "data/fact_journal.csv": { url: RAW + "data/fact_journal.csv" },
+        "data/ingest_log.csv": { url: RAW + "data/ingest_log.csv" },
+        "data/invoice.csv": { url: RAW + "data/invoice.csv" },
+        "data/media_plan.csv": { url: RAW + "data/media_plan.csv" },
+        "data/meta.json": { url: RAW + "data/meta.json" },
+        "data/net_request.csv": { url: RAW + "data/net_request.csv" },
+        "data/notification.csv": { url: RAW + "data/notification.csv" },
+        "data/signal.csv": { url: RAW + "data/signal.csv" },
+        "data/site_day.csv": { url: RAW + "data/site_day.csv" },
+        "data/task.csv": { url: RAW + "data/task.csv" },
+        "data/truth.csv": { url: RAW + "data/truth.csv" },
+        },
+      },
+      document.getElementById("root"),
+    );
+  </script>
+</body>
+</html>

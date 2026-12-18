@@ -1,3 +1,9 @@
 *.tmp
 __pycache__/
 ~$*
+.venv/
+prototype/data/
+.env
+__pycache__/
+.pytest_cache/
+dashboard/streamlit.log
