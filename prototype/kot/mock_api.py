@@ -43,6 +43,15 @@ def tracker_report(date: str):
     return {"date": date, "rows": rows}
 
 
+@mock.get("/tracker/partner_config")
+def tracker_partner_config():
+    """BL-02. Настройки партнёров в трекере: окна атрибуции, повторное вовлечение, доля установок по показу за 7 дней."""
+    if _fault("tracker"):
+        raise HTTPException(503, "трекер недоступен")
+    with db.world() as w:
+        return db.rows(w, "SELECT * FROM w_partner_cfg ORDER BY network")
+
+
 @mock.get("/tracker/orders")
 def tracker_orders(date: str):
     """Событие first_order с order_id и суммой (только сеть B)."""

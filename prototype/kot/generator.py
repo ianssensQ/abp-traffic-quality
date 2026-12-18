@@ -73,6 +73,7 @@ CREATE TABLE w_disabled(network TEXT, site TEXT, ts TEXT);
 CREATE TABLE w_label(month TEXT, network TEXT, site TEXT, label INT, reason TEXT);
 CREATE TABLE w_plan(date TEXT PRIMARY KEY, budget REAL, installs_a INT, orders_b INT);
 CREATE TABLE w_fault(key TEXT PRIMARY KEY, value TEXT);
+CREATE TABLE w_partner_cfg(network TEXT PRIMARY KEY, click_window_d INT, view_window_d INT, reengage_window_d INT, vta_share REAL);
 CREATE TABLE w_script(network TEXT, site TEXT, delay_h REAL, reply TEXT, disables INT, used INT DEFAULT 0);
 """
 
@@ -157,6 +158,8 @@ def generate(seed: int = SEED) -> dict:
         ord_b = int(sum(base_b.values()) * 0.22 * k)
         w.execute("INSERT INTO w_plan VALUES (?,?,?,?)", (d.isoformat(), inst_a * 60 + ord_b * 500, inst_a, ord_b))
 
+    # BL-02. Настройки партнёров в трекере. Сеть B: окно просмотра шире договора, повторное вовлечение без срока, много установок по показу.
+    w.executemany("INSERT INTO w_partner_cfg VALUES (?,?,?,?,?)", [("A", 7, 0, 30, 0.0), ("B", 7, 7, 0, 0.42)])
     _crm_files(w)
     _invoices(w)
     _documents(w)
@@ -231,6 +234,7 @@ REGLAMENT = [
     ("Р4", "Если расчёт вычетов больше 15% суммы к оплате или больше 300 тыс. руб., аккаунт-менеджер заранее предупреждает клиента."),
     ("Р5", "О фроде нужно заявить сети в течение отчётного месяца. Причина, впервые заявленная в конце месяца, чаще всего не принимается."),
     ("Р6", "Больше 3 раундов спора без итога или нет ответа сети 5 рабочих дней — спор ведёт руководитель закупки."),
+    ("Р7", "Настройки сети в трекере проверяются раз в месяц: доля установок по показу не выше 30%, окно повторного вовлечения не больше 30 дней, окна атрибуции не шире договора."),
 ]
 
 

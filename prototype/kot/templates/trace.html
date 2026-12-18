@@ -1,9 +1,9 @@
 {% extends "base.html" %}{% from "_macros.html" import status %}
 {% block title %}Трасса{% endblock %}
 {% block body %}
-{% set G = {'morning':'Сводка','site':'Площадка','recon':'Сверка недели','claim':'Претензия и спор','clarify':'Уточнение','ask':'Вопрос агенту'} %}
+{% set G = {'morning':'Сводка','site':'Площадка','recon':'Сверка недели','claim':'Претензия и спор','clarify':'Уточнение','ask':'Вопрос агенту','event':'Календарь событий'} %}
 {% set N = {
- 'collect':'Собрать данные','plan_fact':'Посчитать план-факт','detect':'Найти подозрительные площадки','write_brief':'Написать сводку','save_brief':'Сохранить сводку',
+ 'collect':'Собрать данные','tone_check':'Проверить тон ответа','alerts':'Алерты и настройки партнёров','save_event':'Записать событие в календарь','plan_fact':'Посчитать план-факт','detect':'Найти подозрительные площадки','write_brief':'Написать сводку','save_brief':'Сохранить сводку',
  'recommend':'Предложить решение','draft_request':'Составить запрос сети','send_request':'Отправить запрос','remind':'Напомнить сети','escalate':'Передать руководителю',
  'analyze_message':'Разобрать ответ сети','classify_reply':'Понять ответ сети','journal':'Записать факт в журнал','close_clarify':'Закрыть уточнение',
  'weekly_reconciliation':'Сверить неделю','reconcile':'Сверить цифры','build_file':'Собрать файл сверки','check_file':'Проверить файл','send_file':'Отправить файл',

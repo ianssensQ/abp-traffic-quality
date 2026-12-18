@@ -48,6 +48,9 @@ def ensure_world():
     if db.KOT_DB.exists() and db.WORLD_DB.exists():
         with db.kot() as con:
             ok = bool(db.one(con, "SELECT 1 FROM sqlite_master WHERE name='settings'")) and bool(db.one(con, "SELECT 1 FROM settings WHERE key='sim_now'"))
+        if ok:  # мир старой версии (нет таблиц бэклога v1.5) — пересоздаём
+            with db.world() as w:
+                ok = bool(db.one(w, "SELECT 1 FROM sqlite_master WHERE name='w_partner_cfg'"))  # признак мира v1.5
     if not ok:
         sim.reset()
         sim.tick()
@@ -98,8 +101,10 @@ def morning(request: Request):
         role = request.cookies.get("role", "buyer")
         tasks = db.rows(con, "SELECT * FROM task WHERE status='открыта' AND role=? ORDER BY id DESC", role)
         notes = db.rows(con, "SELECT * FROM notification WHERE to_role=? ORDER BY id DESC LIMIT 3", role)
+        alerts = db.rows(con, "SELECT * FROM alert WHERE day=? ORDER BY id", day) if day else []
+        partner = rules.partner_issues(con)
     return tpl.TemplateResponse(request, "morning.html", ctx(request, brief=json.loads(b["body"]) if b else None, b=b,
-                                signals=signals, pf=pf, errors=errors, tasks=tasks, notes=notes))
+                                signals=signals, pf=pf, errors=errors, tasks=tasks, notes=notes, alerts=alerts, partner=partner))
 
 
 # ---------------- S-02 Задачи ----------------
@@ -149,7 +154,7 @@ async def task_submit(request: Request, thread: str):
                "clarify": {"wait", "disabled"}, "clarify_message": {"approve", "edit", "ignore"},
                "approve_claim": {"approve", "edit", "reject"}, "decide_dispute": {"decide"},
                "confirm_fact": {"confirm", "reject"}, "approve_recon": {"approve", "reject"},
-               "approve_answer": {"approve", "edit", "reject"}}[p["kind"]]
+               "approve_answer": {"approve", "edit", "reject"}, "event_note": {"note", "skip"}}[p["kind"]]
     if action not in allowed:  # FT-26: неизвестное действие не ломает граф
         return HTMLResponse(f"<div class='toast toast-error' role='alert'>Неизвестное действие «{action}». Доступно: {', '.join(sorted(allowed))}.</div>", 400)
     if action in ("reject", "false_alarm") and p["kind"] != "approve_recon" and not (form.get("comment") or "").strip():
@@ -159,7 +164,9 @@ async def task_submit(request: Request, thread: str):
         action = "edit"  # человек поправил текст и нажал «как есть» — правка не теряется
     if action == "approve" and p.get("blocked"):
         return HTMLResponse("<div class='toast toast-error' role='alert'>Отправка заблокирована: исправьте текст по замечаниям проверки.</div>", 400)
-    value = {"action": action, "comment": form.get("comment", ""), "text": text if action == "edit" else None, "by": role}
+    if action == "note" and not text.strip():
+        return HTMLResponse("<div class='toast toast-error' role='alert'>Напишите, что случилось, или нажмите «Пропустить».</div>", 400)
+    value = {"action": action, "comment": form.get("comment", ""), "text": text if action in ("edit", "note") else None, "by": role}
     if p["kind"] == "decide_dispute":
         choices = {a["site"]: form.get(f"c_{a['site']}", a["recommendation"]) for a in p["analysis"]}
         if not set(choices.values()) <= {"keep", "concede", "partial"}:
@@ -324,7 +331,10 @@ def plan(request: Request):
             SUM(CASE WHEN network='B' THEN orders ELSE 0 END) ob, p.installs_a pa, p.orders_b pb
             FROM site_day s LEFT JOIN media_plan p ON p.date=s.date WHERE s.date>=? GROUP BY s.date ORDER BY s.date DESC""",
                         (day[:7] + "-01") if day else "")
-    return tpl.TemplateResponse(request, "plan.html", ctx(request, pf=pf, daily=daily))
+        events = {}
+        for e in db.rows(con, "SELECT * FROM event_note WHERE date LIKE ? ORDER BY date, metric", (day[:7] + "-%") if day else ""):
+            events.setdefault(e["date"], []).append(e)  # в один день может быть событие и по установкам, и по заказам
+    return tpl.TemplateResponse(request, "plan.html", ctx(request, pf=pf, daily=daily, events=events))
 
 
 # ---------------- Журнал ----------------

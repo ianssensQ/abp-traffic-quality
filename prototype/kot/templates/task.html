@@ -26,6 +26,7 @@
   <div class="card"><h2>Ответ сети</h2><div class="quote">{{ p.quote }}</div></div>
   <div class="agent" style="margin-top:12px"><div class="h">Рекомендация агента</div>
    <p>{{ p.rec.text }}</p>
+   {% if p.rec.tone_replaced %}<p class="small muted">Ответ LLM содержал приказ ({{ p.rec.tone_replaced|join(', ') }}). Показан проверенный шаблон — подробности в трассировке.</p>{% endif %}
    {% if p.rec.found %}<details><summary class="small">Найдено в документах и прошлых решениях ({{ p.rec.found|length }})</summary>
    <ul class="list small">{% for c in p.rec.found %}<li><b>{{ c.source }}, {{ c.ref }}</b> · сходство {{ c.score }}<br>{{ c.text }}</li>{% endfor %}</ul></details>{% endif %}
   </div>
@@ -53,6 +54,15 @@
    <button class="btn danger" name="action" value="disabled">Считать отключённой</button>
   {% endif %}
   </div>
+{% elif p.kind == 'event_note' %}
+  <div class="agent"><div class="h">Вопрос агента</div>
+   <p>{{ p.question }}</p>
+   <p class="small muted">Агент не знает причину: её знают люди (запуск, стоп, распродажа, сбой). Ответ сохранится в календаре событий.</p>
+   <label for="text" class="small">Что случилось</label><textarea id="text" name="text" placeholder="Например: сеть B остановила кампанию на сутки"></textarea></div>
+  <div class="actions">
+   <button class="btn primary" name="action" value="note">Записать</button>
+   <button class="btn" name="action" value="skip">Пропустить</button>
+  </div>
 {% elif p.kind == 'approve_claim' %}
   <div class="agent"><div class="h">Претензия к счёту — черновик</div>
    <p class="small muted">Сумма {{ p.total|rub }} ({{ p.share|pct }} счёта) посчитана кодом. Агент написал только текст и проверил, что сумма в нём совпадает.</p>
@@ -70,7 +80,7 @@
     <p><b>Площадка {{ a.site }}</b></p>
     <div class="quote">{{ a.position }}</div>
     <div class="agent" style="margin-top:8px"><div class="h">Агент: {{ {'keep':'оставить вычет','concede':'уступить','partial':'уступить частично'}[a.recommendation] }}</div>
-     <p>{{ a.reasoning }}</p>
+     <p>{{ a.reasoning }}</p>{% if a.tone_replaced %}<p class="small muted">Ответ LLM содержал приказ ({{ a.tone_replaced|join(', ') }}). Показан проверенный шаблон.</p>{% endif %}
      {% if a.found %}<details><summary class="small">Пункты договора ({{ a.found|length }})</summary><ul class="list small">{% for c in a.found %}<li><b>{{ c.ref }}</b>: {{ c.text }}</li>{% endfor %}</ul></details>{% endif %}
     </div>
     <div class="grid g2e" style="margin-top:8px">

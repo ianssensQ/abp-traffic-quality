@@ -52,6 +52,8 @@ def _decide(th, p, overrides):
         agent.resume(th, {"action": "wait"})
     elif k == "decide_dispute":
         agent.resume(th, {"action": "decide", "choices": {}})
+    elif k == "event_note":
+        agent.resume(th, {"action": "note", "text": f"Тестовая причина: {p['event']['title']}", "by": "buyer"})
 
 
 def go(ts):
@@ -284,10 +286,6 @@ def test_rag_memory_is_per_network(month):
     assert not any("уникальныйтекстсетиБ" in x["text"] for x in found)
 
 
-def test_reset_twice_works():
-    sim.reset(); agent.graphs(); sim.reset()
-    assert q("SELECT value FROM settings WHERE key='sim_now'")
-
 
 def test_client_sees_only_own_report(month):
     """Клиент видит один экран: план-факт, фрод, сумму вычетов. Внутренние экраны агентства ему не показываются."""
@@ -302,3 +300,104 @@ def test_client_sees_only_own_report(month):
     assert 'href="/tasks"' not in html and 'href="/trace"' not in html
     c.cookies.set("role", "buyer")
     assert 'href="/tasks"' in c.get("/").text
+
+
+
+# ---------------- Бэклог из интервью (BL-01 — BL-06) ----------------
+
+def test_agent_does_not_command(month):
+    """BL-01. Приказ вместо вывода убирается из сводки; рекомендации и разборы спора без приказов."""
+    bad = ["Партнёр плохой, стопай его срочно", "Отключите площадку 1007", "Остановите закупку", "Необходимо отключить площадку",
+           "Требуется немедленное отключение", "Нужно стопнуть партнёра", "нужно выключить кампанию"]
+    ok = ["Рекомендую повторить запрос: CR 0,03% при пороге 0,1%", "Просим отключить площадку сегодня", "Это не срочно",
+          "Сеть ответила: «срочно разберёмся»", "Если подтвердится, нужно отключить площадку", "Решает руководитель закупки"]
+    assert all(rules.tone_issues(t) for t in bad), [t for t in bad if not rules.tone_issues(t)]
+    assert not any(rules.tone_issues(t) for t in ok), [t for t in ok if rules.tone_issues(t)]
+    st = {"day": "2026-11-10", "data": {"signals": [], "plan": {"items": []}, "deductions": {"n": 0, "a": 0}},
+          "draft": {"headline": "x", "items": [{"text": "Сеть A: надо отключить площадку немедленно", "numbers": [], "link": "/"},
+                                               {"text": "Сеть A: площадка выглядит подозрительно, решает UA-менеджер", "numbers": [], "link": "/"}]}}
+    out = agent.m_verify.__wrapped__(st) if hasattr(agent.m_verify, "__wrapped__") else agent.m_verify(st)
+    assert len(out["draft"]["items"]) == 1 and out["draft"]["dropped_tone"] == 1
+    for t in q("SELECT payload FROM task"):
+        p = json.loads(t["payload"])
+        texts = [p.get("rec", {}).get("text", "")] + [a.get("reasoning", "") for a in p.get("analysis", [])]
+        assert not any(rules.tone_issues(x) for x in texts)
+
+
+def test_partner_settings_checked_against_contract(month):
+    """BL-02. Настройки сети B в трекере расходятся с договором (п. 7.1) и регламентом; у сети A нарушений нет."""
+    with db.kot() as con:
+        issues = rules.partner_issues(con)
+    kinds = {(i["network"], i["kind"]) for i in issues}
+    assert kinds == {("B", "view_window"), ("B", "reengage"), ("B", "vta")}
+    rows = q("SELECT day, kind FROM alert WHERE kind LIKE 'cfg_%' AND network='B' AND day='2026-11'")
+    assert len(rows) == 3  # раз в месяц, без повторов каждое утро
+
+
+def test_long_ctit_alone_is_not_fraud():
+    """BL-03. Длинный CTIT без низкой конверсии — не спам кликами (VPN, сторонние магазины). С ней — сигнал с оговоркой."""
+    base = {"fast_ctit": 0.02, "long_ctit": 0.6, "d1": 0.4, "offgeo": 0.0, "crm_mismatch": 0.0, "flag_share": 0.0}
+    assert not [h for h in rules.rule_hits({**base, "cr": 0.015}) if h["rule"] == "click_spam"]
+    hit = [h for h in rules.rule_hits({**base, "cr": 0.0003}) if h["rule"] == "click_spam"][0]
+    assert "VPN" in hit["caveat"]
+
+
+def test_alerts_fraud_spike_and_overspend(month):
+    """BL-04. Всплеск пометок антифрода сети A после начала S1 даёт алерт; перерасход — по порогу настройки."""
+    spikes = q("SELECT * FROM alert WHERE kind='fraud_spike'")
+    assert spikes and all(a["network"] == "A" for a in spikes) and spikes[0]["day"] >= "2026-11-05"
+    assert q("SELECT 1 FROM notification WHERE kind='алерт' AND to_role='buyer'")
+    old = db.setting("alert_overspend")
+    db.set_setting("alert_overspend", -0.5)
+    try:
+        with db.kot() as con:
+            assert {a["network"] for a in rules.alerts(con, "2026-11-20") if a["kind"] == "overspend"} == {"A", "B"}
+    finally:
+        db.set_setting("alert_overspend", 0.10 if old is None else old)
+    with db.kot() as con:
+        assert not [a for a in rules.alerts(con, "2026-11-20") if a["kind"] == "overspend"]
+
+
+def test_event_calendar_asks_once_per_jump(month):
+    """BL-05. Агент спрашивает «что случилось» только при резком скачке; ответ записан и виден на план-факте."""
+    ev = q("SELECT date, metric, text FROM event_note ORDER BY date")
+    assert ("2026-11-11", "ia") in {(e["date"], e["metric"]) for e in ev}  # после отключения крупной площадки 1007
+    per = {}
+    for t in q("SELECT thread_id FROM task WHERE graph='event'"):
+        _, d, k = t["thread_id"].split(":")
+        per.setdefault(k, []).append(datetime.fromisoformat(d))
+    for ds in per.values():
+        ds.sort()
+        assert all((b - a).days >= 7 for a, b in zip(ds, ds[1:]))
+    assert len(ev) <= 4
+
+
+def test_plan_need_per_day(month):
+    """BL-06. Сколько осталось до плана и сколько нужно в день; прогноз по темпу 7 дней."""
+    with db.kot() as con:
+        pf = rules.plan_fact(con, "2026-11-20")
+    for p in pf["items"]:
+        assert p["days_left"] == 10
+        assert p["remain"] == round(max(p["plan_month"] - p["mtd"], 0))
+        assert abs(p["need_per_day"] - p["remain"] / 10) <= 1
+        assert abs(p["forecast7"] - (p["mtd"] + p["pace7"] * 10)) <= 10  # pace7 округлён до целого
+
+
+# Тесты ниже сбрасывают мир. Новые тесты с фикстурой month ставить ВЫШЕ этой строки.
+
+def test_no_event_question_when_tracker_down():
+    """BL-05 + S14. Нет данных трекера за день — агент не спрашивает «что случилось» (иначе ложные −100%)."""
+    from kot import ingest
+    sim.reset(); sim.tick()
+    ingest.client.post("/fault/tracker/1")
+    try:
+        sim.advance(datetime(2026, 11, 10, 9, 0))
+        assert not q("SELECT 1 FROM task WHERE graph='event' AND thread_id LIKE 'event:2026-11-09:%'")
+        assert not q("SELECT 1 FROM alert WHERE day='2026-11-09'")
+    finally:
+        ingest.client.post("/fault/tracker/0")
+
+
+def test_reset_twice_works():
+    sim.reset(); agent.graphs(); sim.reset()
+    assert q("SELECT value FROM settings WHERE key='sim_now'")

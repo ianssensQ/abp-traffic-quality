@@ -68,6 +68,18 @@ def ingest_day(day: str) -> dict:
     return out
 
 
+def pull_partner_config() -> str | None:
+    """BL-02. Настройки партнёров из трекера. Возвращает текст ошибки или None."""
+    cfg, err = get("tracker/partner_config")
+    if err:
+        return f"настройки партнёров: {err}"
+    with db.kot() as con:
+        for c in cfg:
+            con.execute("INSERT OR REPLACE INTO partner_cfg VALUES (?,?,?,?,?,?)",
+                        (c["network"], c["click_window_d"], c["view_window_d"], c["reengage_window_d"], c["vta_share"], db.now().strftime(db.TS)))
+    return None
+
+
 def pull_crm() -> list[dict]:
     """FT-11. Принять новые файлы CRM. Битый файл отклоняется с понятной причиной (S13)."""
     inbox, err = get("crm/inbox")

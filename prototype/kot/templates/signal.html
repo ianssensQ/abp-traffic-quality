@@ -6,7 +6,7 @@
 <div class="grid g2"><div class="grid" style="align-content:start">
  <div class="card"><h2>Почему сигнал</h2>
   {% if f %}<p class="small muted">Окно {{ f['from'] }} — {{ f['to'] }} · {{ f.installs|num }} установок · {{ f.clicks|num }} кликов · расход {{ f.spend|rub }} · доля в сети {{ f.share|pct }}</p>
-  {% if hits %}<ul class="list">{% for h in hits %}<li><span class="badge {{ 'b-fraud' if h.strength=='strong' else 'b-watch' }}">{{ 'сильный' if h.strength=='strong' else 'слабый' }}</span> {{ h.text }} <span class="small muted">порог {{ h.threshold }}</span></li>{% endfor %}</ul>{% else %}<p>Правила не срабатывают.</p>{% endif %}
+  {% if hits %}<ul class="list">{% for h in hits %}<li><span class="badge {{ 'b-fraud' if h.strength=='strong' else 'b-watch' }}">{{ 'сильный' if h.strength=='strong' else 'слабый' }}</span> {{ h.text }} <span class="small muted">порог {{ h.threshold }}</span>{% if h.caveat %}<div class="small muted">{{ h.caveat }}</div>{% endif %}</li>{% endfor %}</ul>{% else %}<p>Правила не срабатывают.</p>{% endif %}
   {% if risk and risk.risk is not none %}<p>ML-риск: {{ riskb(risk.risk) }} <span class="small muted">модель v{{ risk.version }}</span></p>
   <table><tr><th>Признак</th><th class="n">Вклад в риск</th></tr>{% for x in risk.top %}<tr><td>{{ x.feature }}</td><td class="n">{{ '%+.2f'|format(x.contribution) }}</td></tr>{% endfor %}</table>{% endif %}
   {% else %}<div class="empty">Мало данных за 7 дней.</div>{% endif %}

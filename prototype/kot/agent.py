@@ -5,6 +5,7 @@ recon    — сверка недели: файл сети → проверка �
 site     — площадка: запрос сети → подтверждение человека → ожидание → разбор ответа → журнал (навыки D, E, H).
 claim    — закрытие месяца: расчёт → претензия с опорой на договор (RAG) → подтверждение → спор (навыки G, H).
 clarify  — непонятное сообщение сети: агент задаёт уточняющий вопрос человеку.
+event    — день резко ушёл от плана: агент спрашивает человека «что случилось» и пишет ответ в календарь (BL-05).
 ask      — вопрос человека агенту по карточке (FT-27): маршрутизация на инструменты.
 
 Правило: LLM и interrupt — в разных узлах. Узел с interrupt ничего не меняет в данных.
@@ -121,6 +122,9 @@ def m_collect(s: S):
         r = ingest.ingest_day(d.isoformat())
         errors += r["errors"]
         d += timedelta(days=1)
+    e = ingest.pull_partner_config()
+    if e and not any(x.startswith("трекер") for x in errors):  # трекер уже упал — вторую строку о нём не пишем
+        errors.append(e)
     crm = ingest.pull_crm()
     for f in crm:
         if f["status"] != "принят":
@@ -175,6 +179,33 @@ def m_plan(s: S):
     return {"data": {**s["data"], "plan": pf, "deductions": ded}}
 
 
+@code("alerts")
+def m_alerts(s: S):
+    """BL-02, BL-04, BL-05. Алерты (перерасход, всплеск фрода), настройки партнёров, дни с сильным отклонением от плана.
+    Алерт уходит в почту/мессенджер (в прототипе — заглушка: запись в таблицу alert) и виден на Сводке."""
+    day, sent, cfg_new = s["day"], [], {}
+    if s["data"].get("no_data"):  # нет данных за вчера: не считаем ни алерты, ни события — иначе ложное «−100%»
+        return {"data": {**s["data"], "alerts": [], "partner": [], "events": []}}
+    with db.kot() as con:
+        al = rules.alerts(con, day)
+        cfg = rules.partner_issues(con)
+        for a in al + [{**c, "kind": "cfg_" + c["kind"], "roles": ["head"], "link": "/"} for c in cfg]:
+            key_day = day[:7] if a["kind"].startswith("cfg_") else day  # настройки партнёра — раз в месяц, алерты — раз в день
+            cur = con.execute("INSERT OR IGNORE INTO alert(day, kind, network, to_role, channel, text, ts) VALUES (?,?,?,?,?,?,?)",
+                              (key_day, a["kind"], a["network"], ",".join(a["roles"]), "почта (заглушка)", a["text"], db.now().strftime(db.TS)))
+            if cur.rowcount and a["kind"].startswith("cfg_"):
+                cfg_new.setdefault(a["network"], []).append(a["text"])
+            elif cur.rowcount:
+                sent.append(a)
+        events = rules.plan_events(con, s["data"]["plan"])
+    for a in sent:
+        for r in a["roles"]:
+            notify(r, "алерт", a["text"], a["link"])
+    for net, texts in cfg_new.items():  # одно уведомление на сеть, а не на каждый пункт
+        notify("head", "алерт", f"Сеть {net}: настройки в трекере расходятся с договором и регламентом — " + "; ".join(texts) + ".", "/")
+    return {"data": {**s["data"], "alerts": al, "partner": cfg, "events": events}}
+
+
 @code("weekly_reconciliation")
 def m_weekly(s: S):
     """FT-12. По понедельникам агент готовит файл сверки для каждой сети. Отправляет UA-менеджер (граф recon)."""
@@ -201,10 +232,18 @@ def _brief_stub(s: S) -> dict:
         who = ROLE[z["role"]]
         items.append({"text": f"Сеть {z['network']}, площадка {z['site']}: {lc(main)}. Под риском {rub(z['money'])} за 7 дней. Решает: {who}.",
                       "numbers": [rub(z["money"])], "link": f"/signal/{z['network']}/{z['site']}"})
+    for a in d.get("alerts", []):
+        items.append({"text": f"Алерт. {a['text']}", "numbers": [], "link": a["link"]})
     for p in d["plan"]["items"]:
         if p["lag"]:
-            items.append({"text": f"{p['title']}: факт с начала месяца отстаёт от плана на {pct(-p['dev'])}. Прогноз на месяц — {num(p['forecast'])} при плане {num(p['plan_month'])}.",
+            f_ = rub if p["key"] == "sp" else num
+            need = f" Чтобы выйти на план, нужно {f_(p['need_per_day'])} в день; сейчас темп {f_(p['pace7'])} в день." if p["days_left"] else ""
+            items.append({"text": f"{p['title']}: факт с начала месяца отстаёт от плана на {pct(-p['dev'])}. Прогноз на месяц — {num(p['forecast'])} при плане {num(p['plan_month'])}.{need}",
                           "numbers": [pct(-p["dev"])], "link": "/plan"})
+    if d.get("partner"):
+        nets = sorted({c["network"] for c in d["partner"]})
+        items.append({"text": f"Настройки партнёров расходятся с договором: сеть {', '.join(nets)}, пунктов — {len(d['partner'])}. Основание — п. 7.1 договора и регламент Р7.",
+                      "numbers": [], "link": "/"})
     if d["deductions"]["n"]:
         items.append({"text": f"Предварительный расчёт вычетов за месяц: {rub(d['deductions']['a'])}.", "numbers": [rub(d["deductions"]["a"])], "link": "/month"})
     n = len(d["signals"])
@@ -215,10 +254,11 @@ def m_brief(s: S):
     d = s["data"]
     facts = {"signals": [{k: z[k] for k in ("network", "site", "money", "action", "role")} | {"rule": z["rules"][0]["text"] if z["rules"] else ""}
                          for z in d["signals"]],
-             "plan": d["plan"]["items"], "deductions": d["deductions"], "errors": s.get("errors", [])}
+             "plan": d["plan"]["items"], "deductions": d["deductions"], "errors": s.get("errors", []),
+             "alerts": d.get("alerts", []), "partner_settings": d.get("partner", [])}
     obj, meta = call(s["run_id"], "write_brief",
                      "Ты аналитик агентства мобильной рекламы. Пиши утреннюю сводку по-русски, коротко, одна мысль в пункте. "
-                     "Используй только числа из данных. Не считай сам. Ссылки: /signal/<сеть>/<площадка>, /plan, /month.",
+                     "Используй только числа из данных. Не считай сам. Ссылки: /signal/<сеть>/<площадка>, /plan, /month. " + rules.FORMAT,
                      json.dumps(facts, ensure_ascii=False, default=str), Brief, lambda: _brief_stub(s), effort="medium")
     return {"draft": {**obj.model_dump(), "meta": meta}}
 
@@ -228,15 +268,17 @@ def m_verify(s: S):
     """Каждое число в тексте должно быть в данных. Пункты с чужими числами убираем (защита от выдумки)."""
     norm = lambda t: re.sub(r"[\s  ]", "", t).replace(".", ",")
     allowed = norm(json.dumps(_brief_stub(s), ensure_ascii=False) + json.dumps(s["data"], ensure_ascii=False, default=str))
-    items, dropped = [], 0
+    items, dropped, tone = [], 0, 0
     for it in s["draft"]["items"]:
         nums = re.findall(r"\d[\d\s  ]*[,.]?\d*", it["text"])
         ok = all(norm(n) in allowed for n in nums if len(norm(n)) > 1)
-        if ok:
+        if ok and rules.tone_issues(it["text"]):  # BL-01: приказ вместо вывода — пункт убираем
+            tone += 1
+        elif ok:
             items.append(it)
         else:
             dropped += 1
-    return {"draft": {**s["draft"], "items": items, "dropped": dropped}}
+    return {"draft": {**s["draft"], "items": items, "dropped": dropped, "dropped_tone": tone}}
 
 
 @code("degraded")
@@ -254,7 +296,8 @@ def m_save(s: S):
     for z in s["data"].get("signals", []):
         if start_site_case(z):
             started.append(f"{z['network']}:{z['site']}")
-    return {"outcome": f"запущено дел по площадкам: {len(started)}"}
+    asked = [e["key"] for e in s["data"].get("events", []) if start_event(s["day"], e)]
+    return {"outcome": f"запущено дел по площадкам: {len(started)}; вопросов о событиях: {len(asked)}"}
 
 
 def build_morning():
@@ -263,7 +306,8 @@ def build_morning():
     g.add_node("write_brief", m_brief); g.add_node("verify_numbers", m_verify); g.add_node("degraded", m_degraded)
     g.add_node("save_brief", m_save); g.add_node("weekly_reconciliation", m_weekly)
     g.add_edge(START, "collect"); g.add_edge("collect", "detect"); g.add_edge("detect", "weekly_reconciliation"); g.add_edge("weekly_reconciliation", "plan_fact")
-    g.add_conditional_edges("plan_fact", m_route, {"brief": "write_brief", "degraded": "degraded"})
+    g.add_node("alerts", m_alerts); g.add_edge("plan_fact", "alerts")
+    g.add_conditional_edges("alerts", m_route, {"brief": "write_brief", "degraded": "degraded"})
     g.add_edge("write_brief", "verify_numbers"); g.add_edge("verify_numbers", "save_brief"); g.add_edge("degraded", "save_brief")
     g.add_edge("save_brief", END)
     return g
@@ -472,9 +516,16 @@ def s_recommend(s: S):
     cites = rag.search(s["reply"]["text"] + " " + (z["rules"][0]["text"] if z["rules"] else ""), z["network"], k=2) + \
         [c for c in rag.search(f"площадка {z['site']} ложная тревога высокий CR", z["network"], include_decisions=True, k=3) if c["kind"] == "решение"][:1]
     obj, meta = call(s["run_id"], "recommend",
-                     "Ты помогаешь UA-менеджеру решить, что делать с ответом сети. Опирайся на признаки и найденные пункты договора и прошлые решения.",
+                     "Ты помогаешь UA-менеджеру решить, что делать с ответом сети. Опирайся на признаки и найденные пункты договора и прошлые решения. " + rules.FORMAT,
                      json.dumps({"signal": z, "reply": s["cls"], "round": s.get("round", 1), "found": cites}, ensure_ascii=False, default=str),
                      Rec, lambda: _rec_stub(s, cites), effort="medium")
+    bad = rules.tone_issues(obj.text)
+    if bad:  # BL-01: приказ вместо вывода — берём проверенный шаблон и пишем об этом в трассу и в карточку
+        llm_rec = obj.recommendation
+        obj = Rec(**_rec_stub(s, cites))
+        trace(s["run_id"], "tone_check", "code", {"слова": bad, "решение LLM": llm_rec}, {"заменено шаблоном": obj.recommendation},
+              note="ответ LLM отклонён: приказ вместо вывода")
+        return {"rec": {**obj.model_dump(), "found": cites, "tone_replaced": bad}}
     return {"rec": {**obj.model_dump(), "found": cites}}
 
 
@@ -589,6 +640,40 @@ def build_clarify():
     g = StateGraph(S)
     g.add_node("analyze_message", c_analyze); g.add_node("ask", c_ask); g.add_node("close_clarify", c_close)
     g.add_edge(START, "analyze_message"); g.add_edge("analyze_message", "ask"); g.add_edge("ask", "close_clarify"); g.add_edge("close_clarify", END)
+    return g
+
+
+# =====================================================================
+# 3a. КАЛЕНДАРЬ СОБЫТИЙ (BL-05)
+# =====================================================================
+
+def e_ask(s: S):
+    e, day = s["data"]["event"], s["day"]
+    dd = f"{day[8:10]}.{day[5:7]}"
+    word = "выше" if e["dev"] > 0 else "ниже"
+    d = interrupt({"kind": "event_note", "role": "buyer", "title": f"Что случилось {dd}: {lc(e['title'])} {word} плана",
+                   "event": e, "day": day,
+                   "question": f"{e['title']} за {dd}: {num(e['fact'])} при плане {num(e['plan'])} ({'+' if e['dev'] > 0 else '−'}{pct(abs(e['dev']))}). "
+                               f"За прошлые 7 дней в среднем было {num(e['week_avg'])} в день. "
+                               f"Что произошло? Ответ попадёт в календарь событий рядом с план-фактом."})
+    return {"decision": d}
+
+
+@code("save_event")
+def e_save(s: S):
+    d, e = s["decision"], s["data"]["event"]
+    if d["action"] != "note" or not (d.get("text") or "").strip():
+        return {"outcome": "человек пропустил вопрос"}
+    with db.kot() as con:
+        con.execute("INSERT OR REPLACE INTO event_note(date, metric, title, fact, plan, text, author_role, ts) VALUES (?,?,?,?,?,?,?,?)",
+                    (s["day"], e["key"], e["title"], e["fact"], e["plan"], d["text"].strip(), d.get("by") or "buyer", db.now().strftime(db.TS)))
+    return {"outcome": "событие записано в календарь"}
+
+
+def build_event():
+    g = StateGraph(S)
+    g.add_node("ask", e_ask); g.add_node("save_event", e_save)
+    g.add_edge(START, "ask"); g.add_edge("ask", "save_event"); g.add_edge("save_event", END)
     return g
 
 
@@ -829,10 +914,16 @@ def k_analyze(s: S):
     for o in s["objections"]:
         cites = rag.search(o["network_position"], s["net"], k=2)
         obj, _ = call(s["run_id"], f"analyze_objection_{o['site']}",
-                      "Оцени возражение сети. Опирайся на найденные пункты договора и на расчёт. Рекомендуй: keep (оставить), concede (уступить), partial (частично).",
+                      "Оцени возражение сети. Опирайся на найденные пункты договора и на расчёт. Рекомендуй: keep (оставить), concede (уступить), partial (частично). " + rules.FORMAT,
                       json.dumps({"objection": o, "deductions": [x for x in ded if x["site"] == o["site"]], "contract": cites}, ensure_ascii=False, default=str),
                       Analysis, lambda o=o, cites=cites: _analysis_stub(s, o, cites, ded), effort="high")
-        out.append({**obj.model_dump(), "position": o["network_position"], "accepts": o["accepts"], "found": cites})
+        res = obj.model_dump()
+        bad = rules.tone_issues(res.get("reasoning", ""))
+        if bad:  # BL-01
+            res = {**_analysis_stub(s, o, cites, ded), "tone_replaced": bad}
+            trace(s["run_id"], "tone_check", "code", {"площадка": o["site"], "слова": bad}, {"заменено шаблоном": res["recommendation"]},
+                  note="ответ LLM отклонён: приказ вместо вывода")
+        out.append({**res, "position": o["network_position"], "accepts": o["accepts"], "found": cites})
     return {"analysis": out}
 
 
@@ -1003,7 +1094,7 @@ def graphs():
         _saver = SqliteSaver(sqlite3.connect(db.CHECKPOINT_DB, check_same_thread=False))
         GRAPHS.update({"morning": build_morning().compile(checkpointer=_saver), "site": build_site().compile(checkpointer=_saver),
                        "claim": build_claim().compile(checkpointer=_saver), "clarify": build_clarify().compile(checkpointer=_saver),
-                       "recon": build_recon().compile(checkpointer=_saver)})
+                       "recon": build_recon().compile(checkpointer=_saver), "event": build_event().compile(checkpointer=_saver)})
     return GRAPHS
 
 
@@ -1040,7 +1131,7 @@ def run(graph: str, thread: str, inp: Any, title: str = "") -> dict:
 
 
 def graph_of(thread: str) -> str:
-    return {"site": "site", "claim": "claim", "recon": "recon", "morning": "morning"}.get(thread.split(":")[0], "clarify")
+    return {"site": "site", "claim": "claim", "recon": "recon", "morning": "morning", "event": "event"}.get(thread.split(":")[0], "clarify")
 
 
 def waiting(thread: str) -> str | None:
@@ -1069,6 +1160,21 @@ def start_site_case(sig: dict) -> bool:
         return False
     rid = new_run("site", f"Площадка {sig['network']}:{sig['site']}")
     run("site", thread, {"run_id": rid, "signal": sig, "round": 1})
+    return True
+
+
+def start_event(day: str, e: dict) -> bool:
+    """BL-05. Не больше одного вопроса по метрике за 7 дней: агент не засыпает человека вопросами."""
+    since = (date.fromisoformat(day) - timedelta(days=6)).isoformat()
+    with db.kot() as con:
+        for t in db.rows(con, "SELECT thread_id FROM task WHERE graph='event' AND thread_id LIKE ?", f"event:%:{e['key']}"):
+            if t["thread_id"].split(":")[1] >= since:
+                return False
+    thread = f"event:{day}:{e['key']}"
+    if graphs()["event"].get_state({"configurable": {"thread_id": thread}}).values:
+        return False
+    rid = new_run("event", f"Событие {day} {e['key']}")
+    run("event", thread, {"run_id": rid, "day": day, "data": {"event": e}})
     return True
 
 
@@ -1219,9 +1325,13 @@ def ask(obj: str, question: str) -> dict:
             parts.append("Журнал: " + ("; ".join(f"{x['site']} отключена {x['confirmed_ts']} (сообщение №{x['msg_no']})" for x in results["journal"]) or "подтверждений нет."))
         return {"answer": " ".join(parts) or "Не нашёл данных для ответа. Уточните площадку или пункт договора.", "used_tools": tools}
 
-    obj_, meta = call(rid, "answer", "Ответь на вопрос сотрудника агентства по-русски, коротко. Только по данным инструментов. Указывай источник.",
+    obj_, meta = call(rid, "answer", "Ответь на вопрос сотрудника агентства по-русски, коротко. Только по данным инструментов. Указывай источник. " + rules.FORMAT,
                       json.dumps({"question": question, "object": obj, "results": results}, ensure_ascii=False, default=str),
                       Answer, stub, effort="medium")
+    bad = rules.tone_issues(obj_.answer)
+    if bad:  # BL-01: в чате тоже без приказов
+        obj_ = Answer(**stub())
+        trace(rid, "tone_check", "code", {"слова": bad}, {"заменено шаблоном": True}, note="ответ LLM отклонён: приказ вместо вывода")
     with db.kot() as con:
         con.execute("INSERT INTO chat_turn(thread, role, text, ts, run_id) VALUES (?,?,?,?,?)", (obj, "user", question, db.now().strftime(db.TS), rid))
         con.execute("INSERT INTO chat_turn(thread, role, text, ts, run_id) VALUES (?,?,?,?,?)", (obj, "agent", obj_.answer, db.now().strftime(db.TS), rid))

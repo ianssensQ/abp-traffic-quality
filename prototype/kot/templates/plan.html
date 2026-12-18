@@ -5,7 +5,9 @@
 <h1>План-факт {% if pf %}на {{ pf.day }}{% endif %}</h1>
 {% if pf %}<div class="grid g3">{% for p in pf['items'] %}<div class="card kpi"><div class="l">{{ p.title }}</div>
 <div class="v">{{ p.mtd|num }} <span class="small muted">/ {{ p.plan_mtd|num }}</span></div>
-<span class="badge {{ 'b-fraud' if p.lag else 'b-ok' }}">{{ ('%+.1f'|format(p.dev*100))|replace('.',',') }}%</span> <span class="small muted">вчера {{ p.yesterday|num }} при плане {{ p.plan_yesterday|num }} · прогноз {{ p.forecast|num }} / {{ p.plan_month|num }}</span></div>{% endfor %}</div>{% endif %}
-<div class="card" style="margin-top:16px"><h2>По дням</h2><table><tr><th>Дата</th><th class="n">Установки А</th><th class="n">План</th><th class="n">Заказы Б</th><th class="n">План</th></tr>
-{% for d in daily %}<tr><td>{{ d.date }}</td><td class="n">{{ d.ia|num }}</td><td class="n">{{ d.pa|num }}</td><td class="n">{{ d.ob|num }}{% if d.pb and d.ob < d.pb*0.9 %} <span class="badge b-fraud">отставание</span>{% endif %}</td><td class="n">{{ d.pb|num }}</td></tr>{% endfor %}</table></div>
+<span class="badge {{ 'b-fraud' if p.lag else 'b-ok' }}">{{ ('%+.1f'|format(p.dev*100))|replace('.',',') }}%</span> <span class="small muted">вчера {{ p.yesterday|num }} при плане {{ p.plan_yesterday|num }} · прогноз {{ p.forecast|num }} / {{ p.plan_month|num }}</span>
+{% if p.days_left %}<div class="small" style="margin-top:6px">Осталось до плана {{ p.remain|num }} за {{ p.days_left }} дн.: нужно <b>{{ p.need_per_day|num }} в день</b>, темп последних 7 дней — {{ p.pace7|num }}. Прогноз по темпу — {{ p.forecast7|num }}.</div>{% endif %}</div>{% endfor %}</div>{% endif %}
+<div class="card" style="margin-top:16px"><h2>По дням</h2><table><tr><th>Дата</th><th class="n">Установки А</th><th class="n">План</th><th class="n">Заказы Б</th><th class="n">План</th><th>Событие</th></tr>
+{% for d in daily %}<tr><td>{{ d.date }}</td><td class="n">{{ d.ia|num }}</td><td class="n">{{ d.pa|num }}</td><td class="n">{{ d.ob|num }}{% if d.pb and d.ob < d.pb*0.9 %} <span class="badge b-fraud">отставание</span>{% endif %}</td><td class="n">{{ d.pb|num }}</td><td class="small">{% for e in events.get(d.date, []) %}<div>📌 {{ e.title }}: {{ e.text }}</div>{% endfor %}</td></tr>{% endfor %}</table>
+<p class="sub">Событие — ответ человека на вопрос агента «что случилось», когда день сильно ушёл от плана.</p></div>
 {% endblock %}

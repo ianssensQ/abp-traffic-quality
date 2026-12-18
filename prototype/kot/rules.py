@@ -23,7 +23,16 @@ DEFAULTS = {
     "plan_lag": 0.10,           # отставание от плана
     "client_warn_share": 0.15,  # предупреждение клиента (D17)
     "client_warn_rub": 300000,
+    "max_vta": 0.30,            # доля установок по показу у партнёра (регламент Р7; число — допущение по примеру из интервью И4)
+    "max_reengage_d": 30,       # окно повторного вовлечения, дней (регламент Р7; допущение)
+    "alert_overspend": 0.10,    # прогноз расхода сети выше её бюджета на месяц
+    "alert_fraud_x": 2.0,       # доля пометок антифрода вчера выше средней за 7 дней в X раз
+    "alert_fraud_min": 0.02,    # и не ниже 2%
+    "event_dev": 0.30,          # отклонение дня от плана, после которого агент спрашивает «что случилось»
+    "event_jump": 0.25,         # и резкое изменение к среднему за прошлые 7 дней (иначе это затяжное отставание, а не событие)
 }
+# Окна атрибуции из договоров (п. 7.1). Ноль — просмотры не атрибутируются.
+CONTRACT_WINDOWS = {"A": {"click": 7, "view": 0}, "B": {"click": 7, "view": 1}}
 RATE = {"A": 60.0, "B": 500.0}
 WHOLE = {"click_injection": "подмена клика", "bots": "боты", "click_spam": "спам кликами"}
 
@@ -36,6 +45,27 @@ LABELS = {
     "high_cr": ("Высокая конверсия клик→установка {v:.1%}", "weak"),
     "antifraud_flags": ("Пометки антифрода у {v:.0%} установок", "weak"),
 }
+# BL-03. Местная специфика: длинный CTIT сам по себе не доказывает фрод.
+CAVEATS = {
+    "click_spam": "Длинный CTIT бывает и у честного трафика: VPN, установка из сторонних магазинов приложений. "
+                  "Поэтому признак учитывается только вместе со вторым — очень низкой конверсией клик→установка.",
+}
+# BL-01. Агент пишет, что следует из данных, и не приказывает. Решение — за человеком.
+FORMAT = ("Формат ответа: что следует из данных и на чём это основано (число, пункт договора, признак). "
+          "Не приказывай и не торопи: не пиши «стопай», «срочно», «немедленно», «надо отключить». "
+          "Решение принимает человек; ты предлагаешь вариант и объясняешь почему.")
+_TONE = [r"\bстоп(?:ай|айте|ни|ните|нуть|нем)\b", r"(?<!не\s)\bсрочно\b", r"\bнемедленн\w*", r"\bвырубай\w*",
+         r"\bсерь[её]зно\s+говорю\b", r"\b(?:отключ|останов|выключ|выруб)ите\b",
+         r"(?<!если\s)(?<!подтвердится,\s)\b(?:надо|нужно|необходимо|требуется)\s+(?:срочно\s+)?(?:отключ|останов|выключ|выруб|стоп)\w*"]
+
+
+def tone_issues(text: str) -> list[str]:
+    """BL-01. Повелительные и торопящие слова в тексте агента. Пустой список — формат соблюдён.
+    Цитаты в «…» (слова сети, пункты договора) не проверяем. Условный вывод «если подтвердится, нужно отключить» — допустим."""
+    import re
+    t = re.sub(r"«[^»]*»", "", text or "")
+    t = re.sub(r"\bесли\b[^.]*?,\s*(?:то\s+)?(?:надо|нужно|необходимо)\s+\w+", "", t, flags=re.I)
+    return [m.group(0) for p in _TONE for m in re.finditer(p, t, flags=re.I)]
 
 
 def thr(key):
@@ -83,8 +113,11 @@ def rule_hits(f: dict) -> list[dict]:
     hits = []
     def add(rule, value, thr_key):
         text, strength = LABELS[rule]
-        hits.append({"rule": rule, "value": round(value, 4), "threshold": thr(thr_key), "strength": strength,
-                     "text": text.format(v=value).replace(".", ",")})
+        h = {"rule": rule, "value": round(value, 4), "threshold": thr(thr_key), "strength": strength,
+             "text": text.format(v=value).replace(".", ",")}
+        if rule in CAVEATS:
+            h["caveat"] = CAVEATS[rule]
+        hits.append(h)
     if f["fast_ctit"] > thr("thr_fast_ctit"):
         add("click_injection", f["fast_ctit"], "thr_fast_ctit")
     if f["long_ctit"] > thr("thr_long_ctit") and f["cr"] < thr("thr_low_cr"):
@@ -121,15 +154,93 @@ def plan_fact(con, day: str) -> dict:
     plan_m = q("SELECT SUM(installs_a) ia, SUM(orders_b) ob, SUM(budget) sp FROM media_plan WHERE date LIKE ?", day[:7] + "-%")
     plan_y = q("SELECT installs_a ia, orders_b ob, budget sp FROM media_plan WHERE date=?", day) or {"ia": 0, "ob": 0, "sp": 0}
     days = (d - d.replace(day=1)).days + 1
+    left = dim - days
+    w0 = (d - timedelta(days=6)).isoformat()  # темп — всегда 7 последних дней, даже в начале месяца
+    last7 = q("""SELECT SUM(CASE WHEN network='A' THEN installs-blocked ELSE 0 END) ia,
+                SUM(CASE WHEN network='B' THEN orders ELSE 0 END) ob, SUM(spend) sp, COUNT(DISTINCT date) n
+                FROM site_day WHERE date BETWEEN ? AND ?""", w0, day)
+    n7 = last7["n"] or 1
     out = []
     for key, title, unit in (("ia", "Установки, сеть A", "шт"), ("ob", "Первые заказы, сеть B", "шт"), ("sp", "Расход", "₽")):
         f, p = (fact[key] or 0), (plan[key] or 0)
         forecast = f / days * dim if days else 0
         dev = (f - p) / p if p else 0
+        pm = plan_m[key] or 0
+        remain = max(pm - f, 0)
         out.append({"key": key, "title": title, "unit": unit, "yesterday": yday[key] or 0, "plan_yesterday": plan_y[key] or 0,
-                    "mtd": f, "plan_mtd": p, "dev": dev, "forecast": forecast, "plan_month": plan_m[key] or 0,
-                    "lag": dev < -thr("plan_lag")})
+                    "mtd": f, "plan_mtd": p, "dev": dev, "forecast": forecast, "plan_month": pm,
+                    "lag": dev < -thr("plan_lag"),
+                    # BL-06: сколько осталось и сколько нужно в день; прогноз по темпу последних 7 дней
+                    "days_left": left, "remain": round(remain),
+                    "need_per_day": round(remain / left) if left else 0,
+                    "pace7": round((last7[key] or 0) / n7),
+                    "forecast7": round(f + (last7[key] or 0) / n7 * left)})
     return {"day": day, "items": out}
+
+
+def partner_issues(con) -> list[dict]:
+    """BL-02. Настройки партнёра в трекере против договора (п. 7.1) и регламента (VTA, окно повторного вовлечения)."""
+    out = []
+    for c in db.rows(con, "SELECT * FROM partner_cfg ORDER BY network"):
+        net, w = c["network"], CONTRACT_WINDOWS.get(c["network"], {})
+        if w and c["click_window_d"] > w["click"]:
+            out.append({"network": net, "kind": "click_window", "text": f"Окно клика в трекере {c['click_window_d']} дн., по договору {w['click']} дн. (п. 7.1)"})
+        if w and c["view_window_d"] > w["view"]:
+            allowed = "просмотры не атрибутируются" if not w["view"] else f"по договору {w['view']} дн."
+            out.append({"network": net, "kind": "view_window", "text": f"Окно просмотра в трекере {c['view_window_d']} дн., {allowed} (п. 7.1)"})
+        if c["reengage_window_d"] == 0 or c["reengage_window_d"] > thr("max_reengage_d"):
+            v = "без срока" if c["reengage_window_d"] == 0 else f"{c['reengage_window_d']} дн."
+            out.append({"network": net, "kind": "reengage", "text": f"Окно повторного вовлечения {v}: события старых пользователей уходят сети (лимит {int(thr('max_reengage_d'))} дн., регламент Р7)"})
+        if c["vta_share"] > thr("max_vta"):
+            out.append({"network": net, "kind": "vta", "text": f"Доля установок по показу {c['vta_share']:.0%} при лимите {thr('max_vta'):.0%} (регламент Р7)".replace(".", ",")})
+    return out
+
+
+def alerts(con, day: str) -> list[dict]:
+    """BL-04. Алерты: перерасход бюджета сети и всплеск пометок антифрода."""
+    d = date.fromisoformat(day)
+    m0, dim = d.replace(day=1).isoformat(), calendar.monthrange(d.year, d.month)[1]
+    days = (d - d.replace(day=1)).days + 1
+    out = []
+    for net, rate, col in (("A", RATE["A"], "installs_a"), ("B", RATE["B"], "orders_b")):
+        sp = db.one(con, "SELECT SUM(spend) s FROM site_day WHERE network=? AND date BETWEEN ? AND ?", net, m0, day)["s"] or 0
+        budget = (db.one(con, f"SELECT SUM({col}) s FROM media_plan WHERE date LIKE ?", day[:7] + "-%")["s"] or 0) * rate
+        fc = sp / days * dim
+        if days >= 3 and budget and fc > budget * (1 + thr("alert_overspend")):  # 1–2 дня — слишком мало для прогноза
+            out.append({"kind": "overspend", "network": net, "roles": ["head", "am"], "link": "/plan",
+                        "text": f"Сеть {net}: прогноз расхода {round(fc):,} ₽ выше бюджета месяца {round(budget):,} ₽ на {(fc / budget - 1):.0%}.".replace(",", " ")})
+    w0 = (d - timedelta(days=7)).isoformat()
+    for net in ("A", "B"):
+        y = db.one(con, "SELECT SUM(flagged) f, SUM(installs) i FROM site_day WHERE network=? AND date=?", net, day)
+        b = db.one(con, "SELECT SUM(flagged) f, SUM(installs) i FROM site_day WHERE network=? AND date>=? AND date<?", net, w0, day)
+        if not y["i"] or not b["i"]:
+            continue
+        ys, bs = y["f"] / y["i"], b["f"] / b["i"]
+        if ys >= thr("alert_fraud_min") and ys > bs * thr("alert_fraud_x"):
+            out.append({"kind": "fraud_spike", "network": net, "roles": ["buyer", "head"], "link": "/sites?network=" + net,
+                        "text": f"Сеть {net}: пометки антифрода вчера у {ys:.1%} установок, за прошлые 7 дней — {bs:.1%}.".replace(".", ",", 2)})
+    return out
+
+
+def plan_events(con, pf: dict) -> list[dict]:
+    """BL-05. День резко ушёл от плана и от своей прошлой недели: агент спросит человека, что случилось."""
+    d = date.fromisoformat(pf["day"])
+    if not db.one(con, "SELECT 1 FROM site_day WHERE date=?", pf["day"]):  # нет данных за день (сбой трекера) — это не событие
+        return []
+    prev = db.one(con, """SELECT SUM(CASE WHEN network='A' THEN installs-blocked ELSE 0 END) ia,
+                SUM(CASE WHEN network='B' THEN orders ELSE 0 END) ob, COUNT(DISTINCT date) n
+                FROM site_day WHERE date BETWEEN ? AND ?""", (d - timedelta(days=7)).isoformat(), (d - timedelta(days=1)).isoformat())
+    out = []
+    for p in pf["items"]:
+        if p["key"] == "sp" or not p["plan_yesterday"] or not prev["n"]:
+            continue
+        dev = p["yesterday"] / p["plan_yesterday"] - 1
+        avg = (prev[p["key"]] or 0) / prev["n"]
+        jump = p["yesterday"] / avg - 1 if avg else 0
+        if abs(dev) >= thr("event_dev") and abs(jump) >= thr("event_jump") and (dev > 0) == (jump > 0):
+            out.append({"key": p["key"], "title": p["title"], "fact": p["yesterday"], "plan": p["plan_yesterday"], "dev": dev,
+                        "week_avg": round(avg), "jump": jump})
+    return out
 
 
 EXTRA = " · дополнение"

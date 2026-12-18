@@ -164,5 +164,11 @@ CREATE TABLE IF NOT EXISTS agent_run(id TEXT PRIMARY KEY, graph TEXT, started TE
 CREATE TABLE IF NOT EXISTS agent_step(id INTEGER PRIMARY KEY, run_id TEXT, node TEXT, kind TEXT, input TEXT,
     output TEXT, ms INT, note TEXT);
 CREATE TABLE IF NOT EXISTS chat_turn(id INTEGER PRIMARY KEY, thread TEXT, role TEXT, text TEXT, ts TEXT, run_id TEXT);
+CREATE TABLE IF NOT EXISTS partner_cfg(network TEXT PRIMARY KEY, click_window_d INT, view_window_d INT,
+    reengage_window_d INT, vta_share REAL, ts TEXT);
+CREATE TABLE IF NOT EXISTS alert(id INTEGER PRIMARY KEY, day TEXT, kind TEXT, network TEXT, to_role TEXT, channel TEXT,
+    text TEXT, ts TEXT, UNIQUE(day, kind, network));
+CREATE TABLE IF NOT EXISTS event_note(id INTEGER PRIMARY KEY, date TEXT, metric TEXT, title TEXT, fact REAL, plan REAL,
+    text TEXT, author_role TEXT, ts TEXT, UNIQUE(date, metric));
 CREATE TABLE IF NOT EXISTS ml_model(version INTEGER PRIMARY KEY, created TEXT, metrics TEXT, active INT, blob BLOB);
 """
